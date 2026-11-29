@@ -52,7 +52,9 @@ class TechnicianCandidate:
     current_lon: float
     open_job_count: int
     parts_on_van: frozenset[UUID] = field(default_factory=frozenset)# field is used to define a default value for the parts_on_van attribute means if empty it will return an empty frozenset 
-    # this mean everytime this will create new set for me unique and for container we use field
+    
+# this mean everytime this will create new set for me unique and for container we use field
+
 @dataclass(frozen=True)
 class ScoredCandidate:
     technician_id: UUID

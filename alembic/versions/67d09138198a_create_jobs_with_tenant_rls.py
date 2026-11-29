@@ -69,7 +69,7 @@ def upgrade() -> None:
         USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
         WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid)
         """
-    )
+    )# using is for reading and with check is for writing; just a check 
 
     # Allow app_user to use the jobs table at all.
     # RLS still filters *which* rows app_user can see or change.
