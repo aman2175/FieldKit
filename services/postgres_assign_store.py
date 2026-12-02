@@ -32,9 +32,30 @@ class PostgresAssignStore::
 
         if cur.rowcount !=1:
             raise LookupError(f"job {job_id} not visible for this tenant")
-            
         
-    def insert_audit():
-        pass
-    def insert_outbox():
-        pass
+     def _insert_audit(self, cur, job_id: UUID, decision: Decision) -> None:
+        action = "auto_assigned" if decision.auto_assign else "exception_opened"
+        cur.execute(
+            """
+            INSERT INTO audit_log (id, tenant_id, actor, action, entity, entity_id)
+            VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, 'job', %s)
+            """,
+            (uuid4(), self.actor, action, job_id),
+        )
+    def insert_outbox(self, cur, jod_id:UUID, decision: Decision):
+        if decison.auto_assign:
+            event_type="auto_assigned"
+        else:
+            event_type="exception_opened"
+        payload={
+            "reason":decison.reason,
+            "technician_id":str(decision.technician_id) if decision.technician_id else None,
+            top_3=[str(c.technician_id) for c in decision.top_3],
+        }
+        cur.execute(
+            """
+            INSERT INTO outbox (id, tenant_id, aggregate_id, event_type, payload)
+            VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+            """,
+            (uuid4(), job_id, event_type, json.dumps(payload)),
+        )
