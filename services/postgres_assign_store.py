@@ -11,9 +11,9 @@ class PostgresAssignStore::
         
         with self.conn.transaction():
             with self.conn.cursor() as cursor:
-                self.updatr()
-                self.inser_Audit()
-                self.insert_outbox()
+                self._update_job(cur, job_id, decision)
+                self._insert_audit(cur, job_id, decision)
+                self._insert_outbox(cur, job_id, decision)
 
     def updat(self, cursor, jod:UUID, decision: Decision):
         if auto_assign:
