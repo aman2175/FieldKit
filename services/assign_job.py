@@ -3,7 +3,7 @@ from uuid import UUID
 from typing import Protocol
 
 from assign_lock import try_acquire, release
-from dispatch_engine.decide import Decision , DecideFacts, decide
+from dispatch_engine.decide import Decision, decide
 from dispatch_engine.scoring import ScoredCandidate
 
 class AssignStore(Protocol):
@@ -22,9 +22,9 @@ def assign_job(job_id: UUID, scored: list[ScoredCandidate], facts, redis , store
         return AssignResult(job_id=job_id, locked=False)
 
     try:
-        dec=decide(scored, facts)
-        store.apply(job_id, dec)
-        return AssignResult(job_id=job_id, locked=True, dec=decision)
+        decision=decide(scored, facts)
+        store.apply(job_id, decision)
+        return AssignResult(job_id=job_id, locked=True, decision=decision)
 
     finally:
         release(redis, str(job_id), token)
