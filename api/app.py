@@ -1,0 +1,4 @@
+import FastAPI
+
+app=FastAPI()
+
