@@ -17,7 +17,7 @@ def try_acquire(client, job_id: str, token: str, ttl_seconds: int = 30) -> bool:
 
 def release(client, job_id: str, token: str) -> bool:
     """Delete the lock only if this token still owns it."""
-    removed = client.eval(RELEASE, 1, lock_key(job_id), token)
+    removed = client.eval(RELEASE, 1, lock_key(job_id), token)  
     return removed == 1
 
 # release only if the token still owns the lock else we have ttl=30sec in emergeny

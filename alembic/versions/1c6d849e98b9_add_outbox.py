@@ -35,8 +35,8 @@ def upgrade() -> None:
     op.create_index(
         "outbox_unpublished",
         "outbox",
-        ["occurred_at"],
-        postgresql_where=sa.text("published_at IS NULL"),
+        ["occurred_at"],# index on the occurred_at column to speed up queries 
+        postgresql_where=sa.text("published_at IS NULL"),# only include rows where published_at is NULL as they are not yet published
     )
     op.execute("ALTER TABLE outbox ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE outbox FORCE ROW LEVEL SECURITY")
