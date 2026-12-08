@@ -47,6 +47,10 @@ def load_inputs(conn: psycopg.Connection, job_id: UUID, now:datetime) -> tuple(J
         csr.execute
         (
         """
+        SELECT t.id, t.tenant_id,t.current_lat,t.current_lon,
+        sh.starts_at,sh.ends_at, 
+        COALESCE(sk.skill_ids, '{}',
+        COALESCE(vs.parts,'{}')
         
         """
         )
