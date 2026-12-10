@@ -13,5 +13,10 @@ services:
     image: redis:7
     ports:
       - "6379:6379"
+  redpanda:
+  image: redpandadata/redpanda:latest
+  command:
+    -redpanda start
+    
 volumes:
   pgdata:
