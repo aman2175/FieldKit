@@ -22,12 +22,12 @@ def assign_route(
     now=datetime.now(timezone.utc)
     try:
         job, candidates, facts = load_inputs(conn, job_id, now)
-    except ValueError as e:
+    except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     scored = score_job(job, candidates, now)
-    store= PostgresScoreStore(conn, actor="dispatch_engine")
+    store= PostgresAssignStore(conn, actor="dispatch_engine")
 
     result = assign_job(
         job_id = job_id,
