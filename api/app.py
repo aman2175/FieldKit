@@ -19,6 +19,21 @@ def assign_route(
     conn=psycopg.Connection=Depends(get_db)):
 
     now=datetime.now(timezone.utc)
+    try:
+        job, candidates, facts = load_inputs(conn, job_id, now)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    scored = score_job(job, candidates, now)
+    score= PostgresScoreStore(conn, actor="dispatch_engine")
+
+    
+
+
+
+
+
     
 
 
