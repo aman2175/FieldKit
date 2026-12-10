@@ -2,11 +2,11 @@ from fastapi import FastAPI, Depends, HTTPException
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 import psycopg
-
 from api.deps import get_db
 from dispatch_engine.scoring import score_job
 from services.fetch_data import load_inputs
 from services.assign_job import assign_job
+from api.redis_client import client as redis_client
 from services.postgres_assign_store import PostgresAssignStore
 
 
@@ -16,23 +16,24 @@ app=FastAPI(title="Fieldkit")
 @app.post("/jobs/{job_id}/assign")
 def assign_route(
     job_id:UUID,
-    conn=psycopg.Connection=Depends(get_db)):
+    conn:psycopg.Connection = Depends(get_db),
+    ):
 
     now=datetime.now(timezone.utc)
     try:
         job, candidates, facts = load_inputs(conn, job_id, now)
-    except LookupError as e:
+    except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     scored = score_job(job, candidates, now)
-    score= PostgresScoreStore(conn, actor="dispatch_engine")
+    store= PostgresScoreStore(conn, actor="dispatch_engine")
 
     result = assign_job(
         job_id = job_id,
         scored= scored,
         facts= facts,
-        redis=redis.client,
+        redis=redis_client,
         store=store,
         token=str(uuid4())
     )
