@@ -28,7 +28,31 @@ def assign_route(
     scored = score_job(job, candidates, now)
     score= PostgresScoreStore(conn, actor="dispatch_engine")
 
-    
+    result = assign_job(
+        job_id = job_id,
+        scored= scored,
+        facts= facts,
+        redis=redis.client,
+        store=store,
+        token=str(uuid4())
+    )
+
+    if not result.locked:
+        raise HTTPException(status_code=409, detail="Job busy, try again later!!!")
+     
+    d=result.decision
+
+    return {
+        "job_id": str(job_id),
+        "locked": True,
+        "auto_assign": d.auto_assign,
+        "reason": d.reason,
+        "technician_id": str(d.technician_id) if d.technician_id else None,
+        "top_3": [str(c.technician_id) for c in d.top_3],
+    }
+
+
+
 
 
 
