@@ -1,6 +1,6 @@
 from confluent_kafka import Producer, Consumer
 producer=Producer({"bootstrap.servers": "localhost:9092"})
-producer.produce("job_events", key="job-1", value="hello from fieldkit")
+producer.produce("job_event", key="job-1", value="hello from fieldkit")
 producer.flush()
 print("Message sent successfully")
 
