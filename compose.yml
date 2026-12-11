@@ -14,9 +14,21 @@ services:
     ports:
       - "6379:6379"
   redpanda:
-  image: redpandadata/redpanda:latest
-  command:
-    -redpanda start
-    
+    image: redpandadata/redpanda:latest
+    command:
+      - redpanda
+      - start
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr
+      - PLAINTEXT://localhost:9092
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --mode
+      - dev-container
+    ports:
+      - "9092:9092"
 volumes:
   pgdata:
