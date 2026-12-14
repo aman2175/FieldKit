@@ -173,3 +173,27 @@ def test_assign_route_auto_assigns(scenario):
             assert events == ["auto_assigned"]
     finally:
         conn.close()
+
+def test_publish_batch_sends_outbox(scenario):
+    redis_client.flushdb()  # clean lock state
+    http=TestClient(app)
+    response=http.post(f"/jobs/{scenario['job_id']}/assign",
+        headers={"X-Tenant-Id": str(scenario["tenant_id"])},
+    )
+    assert response.status_code == 200, response.text
+    from workers.publish_outbox import publish_batch
+    assert publish_batch()=1
+
+    con = psycpog.connect(ADMIN_DSN)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+
+                """
+                SELECT published_at IS NOT NULL FROM outbox WHERE aggregate_id = %s
+                """,
+                (scenario["job_id"],),
+            )
+            assert cur.fetchone()[0] is True
+    finally:
+        conn.close()
