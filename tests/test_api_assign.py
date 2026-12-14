@@ -182,9 +182,9 @@ def test_publish_batch_sends_outbox(scenario):
     )
     assert response.status_code == 200, response.text
     from workers.publish_outbox import publish_batch
-    assert publish_batch()=1
+    assert publish_batch()==1
 
-    con = psycpog.connect(ADMIN_DSN)
+    conn= psycopg.connect(ADMIN_DSN)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -192,7 +192,7 @@ def test_publish_batch_sends_outbox(scenario):
                 """
                 SELECT published_at IS NOT NULL FROM outbox WHERE aggregate_id = %s
                 """,
-                (scenario["job_id"],),
+                (scenario["job_id"],),# just check the job is published
             )
             assert cur.fetchone()[0] is True
     finally:
