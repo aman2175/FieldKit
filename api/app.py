@@ -52,6 +52,21 @@ def assign_route(
         "top_3": [str(c.technician_id) for c in d.top_3],
     }
 
+@app.get("/metrics/pct_auto_assign")
+def get_pct_auto_assign(conn: psycopg.Connection= Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute("""
+        SELECT jobs, auto_assigned_jobs, pct_auto_assigned
+        FROM warehouse.pct_auto_assign        
+        """)
+        rows= cur.fetchone()
+    if rows is None:
+        return {"jobs": 0, "auto_assigned_jobs": 0, "pct_auto_assigned":None}
+    return{
+        "jobs":rows[0],
+        "auto_assigned_jobs":rows[1],
+        "pct_auto_assigned":float(rows[2]),
+    }
 
 
 
