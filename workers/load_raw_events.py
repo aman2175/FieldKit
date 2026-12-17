@@ -18,15 +18,19 @@ def load_batch(limit: int =1000) -> int:
 
     consumer.subscribe([TOPIC])
     try:
-        with pscopg.connect(ADMIN_DSN) as conn:
+        with psycopg.connect(ADMIN_DSN) as conn:
             with conn.cursor() as cur:
-                for _ in range(limit):
-                    msg=consumer.poll(1.0)
+                loaded=0
+                for _ in range(limit):# load up to limit messages
+                    msg=consumer.poll(1.0)# wait a second for a message
                     if msg is None:
                         break
                     if msg.error():
                         raise RuntimeError(f"Error: {msg.error()}")
-                    body=json.loads(msg.value())
+                    try:
+                        body=json.loads(msg.value())
+                    except json.JSONDecodeError:
+                        continue
                     cur.execute("""
                     INSERT INTO warehouse.raw_job_events
                     (id, tenant_id, aggregate_id, event_type, payload, occurred_at)
@@ -36,13 +40,13 @@ def load_batch(limit: int =1000) -> int:
                     (
                     body["id"],
                     body["tenant_id"],
-                    body["aggregate_id"],
+                    msg.key().decode(),# in producer, we use the aggregate_id as the key, job id we need to decode that here 
                     body["event_type"],
                     Json(body["payload"]),
                     body["occurred_at"],
                     ),
                     )
-                loadded+=1
+                    loaded+=1
             conn.commit()
         consumer.commit()
     finally:

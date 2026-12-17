@@ -6,4 +6,4 @@ select
     payload ->> 'reason' as reason,
     payload ->> 'technician_id' as technician_id,
     occurred_at
-    from {{source('fieldkit_app', 'outbox')}}
+    from {{source('fieldkit_app', 'raw_job_events')}}
