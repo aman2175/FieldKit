@@ -1,11 +1,6 @@
 version: 2 
 
 sources:
-  - name: fieldkit_app
-    schema: public
-    tables:
-      - name: outbox
-      - name: jobs
   - name: fieldkit_warehouse
     schema: warehouse
     tables:
