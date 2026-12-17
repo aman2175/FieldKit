@@ -1,4 +1,14 @@
-{{ config(materialized='table') }}
+{{ config(
+    materialized='table',
+    post_hook=[
+      "grant usage on schema warehouse to app_user",
+      "grant select on {{ this }} to app_user",
+      "alter table {{ this }} enable row level security",
+      "alter table {{ this }} force row level security",
+      "drop policy if exists pct_tenant_isolation on {{ this }}",
+      "create policy pct_tenant_isolation on {{ this }} using (tenant_id = current_setting('app.tenant_id', true)::uuid)"
+    ]
+) }}
 
 select
     tenant_id,
