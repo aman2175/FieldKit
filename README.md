@@ -32,7 +32,7 @@ A Redis lock covers the assign path, so two dispatchers cannot take the same job
 
 ## Events and the weekly number
 
-A job change and its domain event commit together through an outbox. The event names are `created`, `scored`, `auto_assigned`, `exception_opened`, `assigned`, `started`, `completed`, `sla_breached`, and `replanned`. A publisher delivers the outbox to Redpanda. Dagster loads new events into Parquet. dbt builds the SLA models from that lake, incrementally.
+A job change and its domain event commit together through an outbox. The event names are `created`, `scored`, `auto_assigned`, `exception_opened`, `assigned`, `started`, `completed`, `sla_breached`, and `replanned`. A publisher delivers the outbox to Redpanda. An Airflow DAG loads new events into warehouse.raw_job_events. dbt rebuilds the percent auto-assigned table from that table.
 
 Percent auto-assigned, for a time window:
 
@@ -75,9 +75,9 @@ flowchart LR
   queue --> dispatcher[Dispatcher confirms]
   db --> outbox[Outbox]
   outbox --> bus[Redpanda]
-  bus --> dagster[Dagster]
-  dagster --> lake[Parquet lake]
-  lake --> dbt[dbt SLA metrics]
+  bus --> airflow[Airflow]
+  airflow --> raw[raw_job_events]
+  raw --> dbt[dbt percent]
   dbt --> clerk
 ```
 
@@ -120,4 +120,4 @@ The pieces above are the product. These are planned additions, in order. Each on
 
 ## Stack
 
-Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, PostGIS, Redis, Redpanda, dbt, Dagster, React, Azure OpenAI, Terraform.
+Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, PostGIS, Redis, Redpanda, dbt, Airflow, React, Azure OpenAI, Terraform.
