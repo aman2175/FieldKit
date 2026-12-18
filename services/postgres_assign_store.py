@@ -64,3 +64,13 @@ class PostgresAssignStore:
             """,
             (uuid4(), job_id, event_type, Json(payload)),
         )
+    def confirm(self, job_id: UUID, technician_id: UUID)-> None:
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM technicians WHERE id=%s",
+                    (technician_id,),
+                )
+                if cur.fethone() is None:
+                    raise LookupError("technician not visible")
+                
