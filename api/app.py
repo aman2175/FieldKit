@@ -69,9 +69,18 @@ def get_pct_auto_assign(conn: psycopg.Connection= Depends(get_db)):
     }
 
 
-
-
-
+@app.get("/jobs/exceptions")
+def list_exceptions(conn: psycopg.Connection= Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute("""
+        SELECT id, title 
+        FROM jobs
+        WHERE status = 'exception'
+        ORDER BY id
+    
+        """)
+        rows= cur.fetchall()
+    return [{"id": str(row[0]), "title": row[1]} for row in rows]
 
 
     
