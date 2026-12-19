@@ -73,4 +73,11 @@ class PostgresAssignStore:
                 )
                 if cur.fethone() is None:
                     raise LookupError("technician not visible")
-                
+                cur.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'assigned', assigned_tech_id = %s
+                    WHERE id =%s AND status = 'exception
+                    """,
+                    (technician_id, job_id),
+                )
