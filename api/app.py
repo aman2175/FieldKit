@@ -77,13 +77,23 @@ def list_exceptions(conn: psycopg.Connection= Depends(get_db)):
         FROM jobs
         WHERE status = 'exception'
         ORDER BY id
-    
         """)
         rows= cur.fetchall()
     return [{"id": str(row[0]), "title": row[1]} for row in rows]
+    # list in rows, -> id is row one and title is row two
 
 
     
-
+@app.post("/jobs/{job_id}/confirm")
+def confirm_job(job_id: UUID, technician_id: UUID, conn: psycopg.Connection= Depends(get_db)):
+    store=PostgresAssignStore(conn, actor="dispatcher")
+    try:
+        store.confirm(job_id, technician_id)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    
+    return {"status": "assigned", "technician_id": str(technician_id), "job_id": str(job_id)}
+        
+        
 
 

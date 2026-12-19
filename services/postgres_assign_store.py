@@ -71,13 +71,32 @@ class PostgresAssignStore:
                     "SELECT id FROM technicians WHERE id=%s",
                     (technician_id,),
                 )
-                if cur.fethone() is None:
+                if cur.fetchone() is None:
                     raise LookupError("technician not visible")
                 cur.execute(
                     """
                     UPDATE jobs
                     SET status = 'assigned', assigned_tech_id = %s
-                    WHERE id =%s AND status = 'exception
+                    WHERE id =%s AND status = 'exception'
                     """,
                     (technician_id, job_id),
                 )
+                if cur.rowcount != 1:
+                    raise LookupError("job is not an opne exception for this tenanat; is already assigned or not an exception")
+                cur.execute(
+                    """
+                    INSERT INTO audit_log(id, tenant_id, actor, action, entity, entity_id)
+                    VALUES(%s, current_setting('app.tenant_id', true)::uuid, %s,'assigned','job',%s)
+                    """,
+                    (uuid4(),self.actor, job_id),
+                )# this self.actor comes from api endpoint 
+
+                cur.execute(
+                    """
+                    INSERT INTO outbox(id,tenant_id, aggregate_id, event_type, payload)
+                    VALUES(%s, current_setting('app.tenant_id', true)::uuid, %s, 'assigned', %s)
+                    """,
+                    (uuid4(), job_id, Json({"reason": "dispatcher_confirmed", "technician_id": str(technician_id)})),
+                )
+
+                 
