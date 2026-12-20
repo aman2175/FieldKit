@@ -99,4 +99,59 @@ class PostgresAssignStore:
                     (uuid4(), job_id, Json({"reason": "dispatcher_confirmed", "technician_id": str(technician_id)})),
                 )
 
-                 
+
+    def start(self, job_id: UUID) -> None:
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'started', started_at = now()
+                    WHERE id = %s AND status = 'assigned'
+                    """,
+                    (job_id,),
+                )
+                if cur.rowcount != 1:
+                    raise LookupError("job is not assigned for this tenant")
+                cur.execute(
+                    """
+                    INSERT INTO audit_log (id, tenant_id, actor, action, entity, entity_id)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, 'started', 'job', %s)
+                    """,
+                    (uuid4(), self.actor, job_id),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO outbox (id, tenant_id, aggregate_id, event_type, payload)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, 'started', %s)
+                    """,
+                    (uuid4(), job_id, Json({"reason": "technician_started"})),
+                )
+
+    def complete(self, job_id: UUID) -> None:
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE jobs
+                    SET status = 'completed', completed_at = now()
+                    WHERE id = %s AND status = 'started'
+                    """,
+                    (job_id,),
+                )
+                if cur.rowcount != 1:
+                    raise LookupError("job is not started for this tenant")
+                cur.execute(
+                    """
+                    INSERT INTO audit_log (id, tenant_id, actor, action, entity, entity_id)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, 'completed', 'job', %s)
+                    """,
+                    (uuid4(), self.actor, job_id),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO outbox (id, tenant_id, aggregate_id, event_type, payload)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s,'completed', %s)
+                    """,
+                    (uuid4(), job_id, Json({"reason": "technician_completed"})),
+                )
