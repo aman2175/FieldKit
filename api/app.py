@@ -95,5 +95,23 @@ def confirm_job(job_id: UUID, technician_id: UUID, conn: psycopg.Connection= Dep
     return {"status": "assigned", "technician_id": str(technician_id), "job_id": str(job_id)}
         
         
+@app.post("/jobs/{job_id}/start")
+def start_job(job_id: UUID, conn: psycopg.Coneection=Depends(get_db)):
+    with conn.cursor() as cur:
+        store=PostgresAssignStore(conn,actor='technician' )
+        try:
+            store.start(job_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        return {"job_id": str(job_id), "status": "started"}
 
 
+@app.post("/jobs/{job_id}/complete")
+def complete_job(job_id: UUID, conn: psycopg.Connection=Depends(get_db)):
+    with conn.cursor() as cur:
+        store=PostgresAssignStore(conn,actor='technician')
+        try:
+            store.complete(job_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        return {"job_id": str(job_id), "status": "completed"}
