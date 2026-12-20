@@ -96,8 +96,8 @@ def confirm_job(job_id: UUID, technician_id: UUID, conn: psycopg.Connection= Dep
         
         
 @app.post("/jobs/{job_id}/start")
-def start_job(job_id: UUID, conn: psycopg.Coneection=Depends(get_db)):
-    with conn.cursor() as cur:
+def start_job(job_id: UUID, conn: psycopg.Connection=Depends(get_db)):
+    
         store=PostgresAssignStore(conn,actor='technician' )
         try:
             store.start(job_id)
@@ -108,7 +108,7 @@ def start_job(job_id: UUID, conn: psycopg.Coneection=Depends(get_db)):
 
 @app.post("/jobs/{job_id}/complete")
 def complete_job(job_id: UUID, conn: psycopg.Connection=Depends(get_db)):
-    with conn.cursor() as cur:
+    
         store=PostgresAssignStore(conn,actor='technician')
         try:
             store.complete(job_id)
