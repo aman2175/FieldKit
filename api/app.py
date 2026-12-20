@@ -115,3 +115,22 @@ def complete_job(job_id: UUID, conn: psycopg.Connection=Depends(get_db)):
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e))
         return {"job_id": str(job_id), "status": "completed"}
+
+
+@app.get("/metrics/pct_on_time")
+def get_pct_on_time(conn: psycopg.Connection=Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT jobs_completed, on_time, pct_on_time
+            FROM warehouse.pct_on_time
+            """
+        )
+        rows=cur.fetchone()
+        if rows is None:
+            return {"jobs_completed": 0, "on_time": 0, "pct_on_time": None}
+        return {
+            "jobs_completed":rows[0],
+            "on_time":rows[1],
+            "pct_on_time":float(rows[2]),
+        }
