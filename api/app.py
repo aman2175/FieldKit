@@ -132,5 +132,5 @@ def get_pct_on_time(conn: psycopg.Connection=Depends(get_db)):
         return {
             "jobs_completed":rows[0],
             "on_time":rows[1],
-            "pct_on_time":float(rows[2]),
+            "pct_on_time": float(rows[2]) if rows[2] is not None else None,
         }
