@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, Header, HTTPException
+from pydantic import BaseModel
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 import psycopg
@@ -134,3 +135,22 @@ def get_pct_on_time(conn: psycopg.Connection=Depends(get_db)):
             "on_time":rows[1],
             "pct_on_time": float(rows[2]) if rows[2] is not None else None,
         }
+
+
+class NoteIn(BaseModel):
+    body: str
+
+
+@app.post("/jobs/{job_id}/notes")
+def add_note_route(
+    job_id: UUID,
+    note: NoteIn,
+    x_actor: str = Header(default="technician"),
+    conn: psycopg.Connection = Depends(get_db),
+):
+    store = PostgresAssignStore(conn, actor=x_actor)
+    try:
+        note_id = store.add_note(job_id, note.body)
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="job not visible for this tenant")
+    return {"note_id": str(note_id), "job_id": str(job_id)}
