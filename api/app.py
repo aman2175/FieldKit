@@ -1,9 +1,13 @@
+from dataclasses import replace
+
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel
 from uuid import UUID, uuid4
 from datetime import datetime, timezone
 import psycopg
 from api.deps import get_db
+from assign_lock import try_acquire, release
+from dispatch_engine.decide import decide
 from dispatch_engine.scoring import score_job
 from services.fetch_data import load_inputs
 from services.assign_job import assign_job
@@ -193,3 +197,53 @@ def restock_route(
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="truck or part not visible for this tenant")
     return {"truck_id": str(truck_id), "part_id": str(body.part_id), "qty_added": body.qty}
+
+
+@app.post("/jobs/{job_id}/replan")
+def replan_route(
+    job_id: UUID,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    try:
+        job, candidates, facts = load_inputs(conn, job_id, now)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT part_id FROM job_part_needs
+            WHERE job_id = %s
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (job_id,),
+        )
+        row = cur.fetchone()
+    if row is not None:
+        job = replace(job, required_part_id=row[0])
+        facts = replace(facts, job_requires_part=True)
+
+    scored = score_job(job, candidates, now)
+    token = str(uuid4())
+    if not try_acquire(redis_client, str(job_id), token):
+        raise HTTPException(status_code=409, detail="Job busy, try again later")
+    try:
+        decision = decide(scored, facts)
+        store = PostgresAssignStore(conn, actor="dispatch_engine")
+        store.replan(job_id, decision)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    finally:
+        release(redis_client, str(job_id), token)
+
+    return {
+        "job_id": str(job_id),
+        "auto_assign": decision.auto_assign,
+        "reason": decision.reason,
+        "technician_id": str(decision.technician_id) if decision.technician_id else None,
+        "top_3": [str(c.technician_id) for c in decision.top_3],
+    }

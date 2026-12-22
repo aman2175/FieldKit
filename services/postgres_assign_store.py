@@ -193,3 +193,53 @@ class PostgresAssignStore:
                     """,
                     (truck_id, part_id, qty),
                 )
+
+    def replan(self, job_id: UUID, decision: Decision) -> None:
+        if decision.auto_assign and decision.technician_id is None:
+            raise ValueError("auto_assign requires a technician_id")
+
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                if decision.auto_assign:
+                    cur.execute(
+                        """
+                        UPDATE jobs
+                        SET status = 'assigned', assigned_tech_id = %s
+                        WHERE id = %s AND status = 'started'
+                        """,
+                        (decision.technician_id, job_id),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE jobs
+                        SET status = 'exception'
+                        WHERE id = %s AND status = 'started'
+                        """,
+                        (job_id,),
+                    )
+                if cur.rowcount != 1:
+                    raise LookupError("job is not started for this tenant")
+                action = "replanned" if decision.auto_assign else "exception_opened"
+                cur.execute(
+                    """
+                    INSERT INTO audit_log (id, tenant_id, actor, action, entity, entity_id)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, 'job', %s)
+                    """,
+                    (uuid4(), self.actor, action, job_id),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO outbox (id, tenant_id, aggregate_id, event_type, payload)
+                    VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+                    """,
+                    (
+                        uuid4(),
+                        job_id,
+                        action,
+                        Json({
+                            "reason": decision.reason,
+                            "technician_id": str(decision.technician_id) if decision.technician_id else None,
+                        }),
+                    ),
+                )
