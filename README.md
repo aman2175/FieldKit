@@ -83,6 +83,8 @@ flowchart LR
 
 ## Roadmap
 
+See [ROADMAP.md](ROADMAP.md) for the slice-by-slice plan from working API to full product (intake, dispatcher board, tech app, map, auth, observability, deploy).
+
 The pieces above are the product. These are planned additions, in order. Each one is additive: the dispatch engine still assigns, and every warehouse number still comes from dbt.
 
 **Constraints in the engine**
