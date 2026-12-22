@@ -180,3 +180,16 @@ class PostgresAssignStore:
                 (need_id, job_id, part_id),
                 )
         return need_id
+
+    def restock(self, truck_id: UUID, part_id: UUID, qty: int) -> None:
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO van_stock (tenant_id, truck_id, part_id, qty)
+                    VALUES (current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+                    ON CONFLICT (truck_id, part_id)
+                    DO UPDATE SET qty = van_stock.qty + EXCLUDED.qty
+                    """,
+                    (truck_id, part_id, qty),
+                )

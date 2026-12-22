@@ -175,3 +175,21 @@ def add_part_need_route(
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="job or part not visible for this tenant")
     return {"need_id": str(need_id), "job_id": str(job_id), "part_id": str(need.part_id)}
+
+class RestockIn(BaseModel):
+    part_id: UUID
+    qty: int
+
+
+@app.post("/trucks/{truck_id}/stock")
+def restock_route(
+    truck_id: UUID,
+    body: RestockIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    store = PostgresAssignStore(conn, actor="warehouse")
+    try:
+        store.restock(truck_id, body.part_id, body.qty)
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="truck or part not visible for this tenant")
+    return {"truck_id": str(truck_id), "part_id": str(body.part_id), "qty_added": body.qty}
