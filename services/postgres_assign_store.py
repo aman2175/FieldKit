@@ -155,6 +155,7 @@ class PostgresAssignStore:
                     """,
                     (uuid4(), job_id, Json({"reason": "technician_completed"})),
                 )
+
     def add_note(self, job_id: UUID, body: str) -> UUID:
         with self.conn.transaction():
             with self.conn.cursor() as cur:
@@ -167,3 +168,15 @@ class PostgresAssignStore:
                 (note_id, job_id, self.actor, body),
                 )
         return note_id    
+    def add_part_need(self, job_id: UUID, part_id: UUID) -> UUID:
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                need_id = uuid4()
+                cur.execute(
+                """
+                INSERT INTO job_part_needs (id, tenant_id, job_id, part_id)
+                VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s)
+                """,
+                (need_id, job_id, part_id),
+                )
+        return need_id

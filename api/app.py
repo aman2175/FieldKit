@@ -154,3 +154,24 @@ def add_note_route(
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="job not visible for this tenant")
     return {"note_id": str(note_id), "job_id": str(job_id)}
+
+class PartNeedIn(BaseModel):
+    part_id: UUID
+
+
+class PartNeedIn(BaseModel):
+    part_id: UUID#part_id is the id of the part that is needed for the job
+
+
+@app.post("/jobs/{job_id}/part-needs")
+def add_part_need_route(
+    job_id: UUID,
+    need: PartNeedIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    store = PostgresAssignStore(conn, actor="technician")
+    try:
+        need_id = store.add_part_need(job_id, need.part_id)#`need_id` is the id of the part need that is added for the job
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="job or part not visible for this tenant")
+    return {"need_id": str(need_id), "job_id": str(job_id), "part_id": str(need.part_id)}
