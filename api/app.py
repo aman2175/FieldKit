@@ -247,3 +247,36 @@ def replan_route(
         "technician_id": str(decision.technician_id) if decision.technician_id else None,
         "top_3": [str(c.technician_id) for c in decision.top_3],
     }
+
+from typing import Literal
+
+class JobIn(BaseModel):
+    title: str
+    customer_id: UUID
+    site_id: UUID
+    skill_id: UUID
+    sla_due_at: datetime
+    job_type: Literal["repair", "new_activation"] = "repair"
+
+
+@app.post("/jobs", status_code=201)
+def create_job_route(
+    job: JobIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    store = PostgresAssignStore(conn, actor="dispatcher")
+    try:
+        job_id = store.create_job(
+            title=job.title,
+            customer_id=job.customer_id,
+            site_id=job.site_id,
+            skill_id=job.skill_id,
+            sla_due_at=job.sla_due_at,
+            job_type=job.job_type,
+        )
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(
+            status_code=404,
+            detail="customer, site, or skill not visible for this tenant",
+        )
+    return {"job_id": str(job_id)}

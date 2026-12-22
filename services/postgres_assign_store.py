@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 from psycopg.types.json import Json
 
 from dispatch_engine.decide import Decision
-
+from datetime import datetime
 
 class PostgresAssignStore:
     """Write one decision. Job, audit, and outbox share one transaction."""
@@ -243,3 +243,49 @@ class PostgresAssignStore:
                         }),
                     ),
                 )
+    def create_job(
+        self,
+        title: str,
+        customer_id: UUID,
+        site_id: UUID,
+        skill_id: UUID,
+        sla_due_at: datetime,
+        job_type: str = "repair",
+    ) -> UUID:
+        job_id = uuid4()
+        with self.conn.transaction():
+            with self.conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO jobs
+                        (id, tenant_id, title, customer_id, site_id,
+                         skill_id, sla_due_at, job_type, status)
+                    VALUES
+                        (%s, current_setting('app.tenant_id', true)::uuid,
+                         %s, %s, %s, %s, %s, %s, 'open')
+                    """,
+                    (job_id, title, customer_id, site_id,
+                     skill_id, sla_due_at, job_type),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO audit_log
+                        (id, tenant_id, actor, action, entity, entity_id)
+                    VALUES
+                        (%s, current_setting('app.tenant_id', true)::uuid,
+                         %s, 'created', 'job', %s)
+                    """,
+                    (uuid4(), self.actor, job_id),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO outbox
+                        (id, tenant_id, aggregate_id, event_type, payload)
+                    VALUES
+                        (%s, current_setting('app.tenant_id', true)::uuid,
+                         %s, 'created', %s)
+                    """,
+                    (uuid4(), job_id,
+                     Json({"title": title, "job_type": job_type})),
+                )
+        return job_id
