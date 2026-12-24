@@ -289,3 +289,4 @@ class PostgresAssignStore:
                      Json({"title": title, "job_type": job_type})),
                 )
         return job_id
+

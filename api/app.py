@@ -280,3 +280,39 @@ def create_job_route(
             detail="customer, site, or skill not visible for this tenant",
         )
     return {"job_id": str(job_id)}
+
+
+@app.get("/jobs/{job_id}")
+def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
+    with conn.cursor() as csr:
+        csr.execute(
+
+            """
+            SELECT id, ttile, status, job_type, 
+            customer_id, site_id, skill_id,
+            sla_due_at, assigned_tech_id
+            FROM jobs
+            WHERE id = %s
+            """,
+            (job_id,),
+        )
+        row = csr.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="job is not visible for this tenant or not found")
+            return
+            return {
+             "id": str(row[0]),
+        "title": row[1],
+        "status": row[2],
+        "job_type": row[3],
+        "customer_id": str(row[4]) if row[4] else None,
+        "site_id": str(row[5]) if row[5] else None,
+        "skill_id": str(row[6]) if row[6] else None,
+        "assigned_tech_id": str(row[7]) if row[7] else None,
+        "sla_due_at": row[8].isoformat() if row[8] else None,
+            }
+
+@app.get("/jobs")
+def list_jobs():
+    pass 
+    
