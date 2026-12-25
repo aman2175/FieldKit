@@ -339,3 +339,52 @@ def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_d
             )
         rows= csr.fetchall()
     return [{"id": str(row[0]), "title":row[1], "status":row[2]} for row in rows]
+
+
+# insert cusmtomer by dispatcher
+
+class CustomerIn(BaseModel):
+    name: str
+    phone: str | None=None
+    email: str | None=None
+
+@app.post("/customers", status_code=201)
+def create_customers(
+    body: CustomerIn,
+    conn: psycopg.Connection = Depends(get_db),):
+
+    customer_id=uuid4()
+    with conn.cursor() as csr:
+        csr.execute(
+            """
+            INSERT INTO customers (id,tenant_id, name, phone, email)
+            VALUES
+            (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+            """,
+            (customer_id, body.name, body.phone, body.email),
+        )
+        
+        return {"customer_id": str(customer_id)}
+
+
+
+@app.get("/customers")
+def list_customers(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, phone, email
+            FROM customers
+            ORDER BY name, id
+            """
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "name": r[1],
+            "phone": r[2],
+            "email": r[3],
+        }
+        for r in rows
+    ]
