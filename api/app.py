@@ -388,3 +388,75 @@ def list_customers(conn: psycopg.Connection = Depends(get_db)):
         }
         for r in rows
     ]
+
+class SiteIn(BaseModel):
+    customer_id: UUID
+    address: str
+    lat: float
+    lon: float
+    ready: bool = True
+
+
+@app.post("/sites", status_code=201)
+def create_site(
+    body: SiteIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    site_id = uuid4()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO sites
+                    (id, tenant_id, customer_id, address, lat, lon, ready)
+                VALUES
+                    (%s, current_setting('app.tenant_id', true)::uuid,
+                     %s, %s, %s, %s, %s)
+                """,
+                (site_id, body.customer_id, body.address,
+                 body.lat, body.lon, body.ready),
+            )
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(
+            status_code=404,
+            detail="customer not visible for this tenant",
+        )
+    return {"site_id": str(site_id)}
+
+
+@app.get("/sites")
+def list_sites(
+    customer_id: UUID | None = None,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    with conn.cursor() as cur:
+        if customer_id is None:
+            cur.execute(
+                """
+                SELECT id, customer_id, address, lat, lon, ready
+                FROM sites
+                ORDER BY address, id
+                """
+            )
+        else:
+            cur.execute(
+                """
+                SELECT id, customer_id, address, lat, lon, ready
+                FROM sites
+                WHERE customer_id = %s
+                ORDER BY address, id
+                """,
+                (customer_id,),
+            )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "customer_id": str(r[1]),
+            "address": r[2],
+            "lat": r[3],
+            "lon": r[4],
+            "ready": r[5],
+        }
+        for r in rows
+    ]
