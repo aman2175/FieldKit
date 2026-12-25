@@ -288,9 +288,9 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
         csr.execute(
 
             """
-            SELECT id, ttile, status, job_type, 
+            SELECT id, title, status, job_type, 
             customer_id, site_id, skill_id,
-            sla_due_at, assigned_tech_id
+            assigned_tech_id, sla_due_at
             FROM jobs
             WHERE id = %s
             """,
@@ -299,8 +299,8 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
         row = csr.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="job is not visible for this tenant or not found")
-            return
-            return {
+            
+    return {
             "id": str(row[0]),
             "title": row[1],
             "status": row[2],
@@ -319,7 +319,7 @@ def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_d
 
     with conn.cursor() as csr:
         if status is None:
-            cur.execute(
+            csr.execute(
                 """
                 SELECT id, title, status
                 FROM jobs
@@ -327,15 +327,15 @@ def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_d
                 """
             ) 
         else:
-            cur.execute(
+            csr.execute(
                 """
                 SELECT id, title, status
                 FROM jobs
                 WHERE status = %s
                 ORDER BY sla_due_at NULLS LAST, id
-                """,
+                """, 
                 (status,),
-
+               #  ORDER BY sla_due_at NULLS LAST, id is NULL jobs are at the end and then sorted by id and time due at
             )
-        rows= fetchall()
-        return [{"id": str(row[0]), "title":row[1], "status":row[2]} for row in rows]
+        rows= csr.fetchall()
+    return [{"id": str(row[0]), "title":row[1], "status":row[2]} for row in rows]
