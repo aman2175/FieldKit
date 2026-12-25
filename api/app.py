@@ -460,3 +460,92 @@ def list_sites(
         }
         for r in rows
     ]
+
+## populate the technician table
+
+class TechIn(BaseModel):
+    name: str
+    email: str
+    phone: str
+    truck_id: UUID | None = None
+
+
+class LocationIn(BaseModel):
+    lat: float
+    lon: float
+
+
+@app.post("/techs", status_code=201)
+def create_tech(
+    body: TechIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    tech_id = uuid4()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO technicians
+                    (id, tenant_id, name, email, phone, truck_id)
+                VALUES
+                    (%s, current_setting('app.tenant_id', true)::uuid,
+                     %s, %s, %s, %s)
+                """,
+                (tech_id, body.name, body.email, body.phone, body.truck_id),
+            )
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(
+            status_code=404,
+            detail="technician not visible for this tenant",
+        )
+    return {"tech_id": str(tech_id)}
+
+
+@app.get("/techs")
+def list_techs(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, name, email, phone, active,
+                   current_lat, current_lon, truck_id
+            FROM technicians
+            ORDER BY name, id
+            """
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "name": r[1],
+            "email": r[2],
+            "phone": r[3],
+            "active": r[4],
+            "lat": r[5],
+            "lon": r[6],
+            "truck_id": str(r[7]) if r[7] else None,
+        }
+        for r in rows
+    ]
+
+
+@app.post("/techs/{tech_id}/location")
+def update_tech_location(
+    tech_id: UUID,
+    body: LocationIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE technicians
+            SET current_lat = %s, current_lon = %s
+            WHERE id = %s
+            """,
+            (body.lat, body.lon, tech_id),
+        )
+        if cur.rowcount != 1:
+            raise HTTPException(
+                status_code=404,
+                detail="tech not visible for this tenant",
+            )
+    return {"tech_id": str(tech_id), "lat": body.lat, "lon": body.lon}
