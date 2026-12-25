@@ -301,18 +301,41 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             raise HTTPException(status_code=404, detail="job is not visible for this tenant or not found")
             return
             return {
-             "id": str(row[0]),
-        "title": row[1],
-        "status": row[2],
-        "job_type": row[3],
-        "customer_id": str(row[4]) if row[4] else None,
-        "site_id": str(row[5]) if row[5] else None,
-        "skill_id": str(row[6]) if row[6] else None,
-        "assigned_tech_id": str(row[7]) if row[7] else None,
-        "sla_due_at": row[8].isoformat() if row[8] else None,
+            "id": str(row[0]),
+            "title": row[1],
+            "status": row[2],
+            "job_type": row[3],
+            "customer_id": str(row[4]) if row[4] else None,
+            "site_id": str(row[5]) if row[5] else None,
+            "skill_id": str(row[6]) if row[6] else None,
+            "assigned_tech_id": str(row[7]) if row[7] else None,
+            "sla_due_at": row[8].isoformat() if row[8] else None,
             }
 
+
+
 @app.get("/jobs")
-def list_jobs():
-    pass 
-    
+def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_db)):
+
+    with conn.cursor() as csr:
+        if status is None:
+            cur.execute(
+                """
+                SELECT id, title, status
+                FROM jobs
+                ORDER BY sla_due_at NULLS LAST, id
+                """
+            ) 
+        else:
+            cur.execute(
+                """
+                SELECT id, title, status
+                FROM jobs
+                WHERE status = %s
+                ORDER BY sla_due_at NULLS LAST, id
+                """,
+                (status,),
+
+            )
+        rows= fetchall()
+        return [{"id": str(row[0]), "title":row[1], "status":row[2]} for row in rows]
