@@ -496,7 +496,7 @@ def create_tech(
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(
             status_code=404,
-            detail="technician not visible for this tenant",
+            detail="truck id is not visible for this tenant",
         )
     return {"tech_id": str(tech_id)}
 
@@ -549,3 +549,48 @@ def update_tech_location(
                 detail="tech not visible for this tenant",
             )
     return {"tech_id": str(tech_id), "lat": body.lat, "lon": body.lon}
+
+
+class SkillIn(BaseModel):
+    name: str
+
+class TechSkillIn(BaseModel):
+    skill_id: UUID
+
+class ShiftIn(BaseModel):
+    technician_id: UUID
+    starts_at: datetime
+    ends_at: datetime 
+# herewe are creating a skill id name is coming from the body indirectly coming  from the user input 
+@app.post("/shills", status_code=201)
+def create_skill(body: ShiftIn, conn:psycopg.Connection= Depends(get_db)):
+    skill_id=uuid4()
+
+    try:
+        with conn.cursor() as csr:
+            csr.execute
+            (
+               """
+               INSER INTO skills (id, tenant_id, name)
+               VALUES (%s, current_setting('app.tenant_id', true):: uuid, %s)
+               """,
+               (skill_id, body.name)
+            )
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="skill already exists for this tenant with this name with uud")
+    
+    return {"skill_id": str(skill_id)}
+
+
+@app.get("/skills")
+def list_skilld(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as csr:
+        csr.execute(
+            """
+            SELECT id, name
+            FROM skills
+            ORDER BY name, id
+            """
+        )
+        rows= csr.fetchall()
+    return [{"id": str(row[0]), "name": row[1]} for row in rows]
