@@ -683,3 +683,76 @@ def list_shifts(
         }
         for r in rows
     ]
+
+
+# for TruckIn and PartIn classes and routes______-----______--->
+
+class TruckIn(BaseModel):
+    label: str
+
+
+class PartIn(BaseModel):
+    name: str
+
+
+@app.post("/trucks", status_code=201)
+def create_truck(body: TruckIn, conn: psycopg.Connection = Depends(get_db)):
+    truck_id = uuid4()
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO trucks (id, tenant_id, label)
+            VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s)
+            """,
+            (truck_id, body.label),
+        )
+    return {"truck_id": str(truck_id)}
+
+
+@app.get("/trucks")
+def list_trucks(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, label FROM trucks ORDER BY label, id")
+        rows = cur.fetchall()
+    return [{"id": str(r[0]), "label": r[1]} for r in rows]
+
+
+@app.post("/parts", status_code=201)
+def create_part(body: PartIn, conn: psycopg.Connection = Depends(get_db)):
+    part_id = uuid4()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO parts (id, tenant_id, name)
+                VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s)
+                """,
+                (part_id, body.name),
+            )
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="part already exists for this tenant")
+    return {"part_id": str(part_id)}
+
+
+@app.get("/parts")
+def list_parts(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, name FROM parts ORDER BY name, id")
+        rows = cur.fetchall()
+    return [{"id": str(r[0]), "name": r[1]} for r in rows]
+
+
+@app.get("/trucks/{truck_id}/stock")
+def list_truck_stock(truck_id: UUID, conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT part_id, qty
+            FROM van_stock
+            WHERE truck_id = %s
+            ORDER BY part_id
+            """,
+            (truck_id,),
+        )
+        rows = cur.fetchall()
+    return [{"part_id": str(r[0]), "qty": r[1]} for r in rows]
