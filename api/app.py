@@ -13,10 +13,17 @@ from services.fetch_data import load_inputs
 from services.assign_job import assign_job
 from api.redis_client import client as redis_client
 from services.postgres_assign_store import PostgresAssignStore
-
+from fastapi.middleware.cors import CORSMiddleware
 
 
 app=FastAPI(title="Fieldkit")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5172"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+                           )
 
 @app.post("/jobs/{job_id}/assign")
 def assign_route(
