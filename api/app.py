@@ -562,16 +562,15 @@ class ShiftIn(BaseModel):
     starts_at: datetime
     ends_at: datetime 
 # herewe are creating a skill id name is coming from the body indirectly coming  from the user input 
-@app.post("/shills", status_code=201)
-def create_skill(body: ShiftIn, conn:psycopg.Connection= Depends(get_db)):
+@app.post("/skills", status_code=201)
+def create_skill(body: SkillIn, conn:psycopg.Connection= Depends(get_db)):
     skill_id=uuid4()
 
     try:
         with conn.cursor() as csr:
-            csr.execute
-            (
+            csr.execute(
                """
-               INSER INTO skills (id, tenant_id, name)
+               INSERT INTO skills (id, tenant_id, name)
                VALUES (%s, current_setting('app.tenant_id', true):: uuid, %s)
                """,
                (skill_id, body.name)
@@ -594,3 +593,93 @@ def list_skilld(conn: psycopg.Connection = Depends(get_db)):
         )
         rows= csr.fetchall()
     return [{"id": str(row[0]), "name": row[1]} for row in rows]
+
+@app.post("/techs/{tech_id}/skills",status_code=201)
+def add_skill(
+    tech_id: UUID, body: TechSkillIn, conn: psycopg.Connection= Depends(get_db),
+):
+    try:
+        with conn.cursor() as csr:
+            csr.execute(
+                """
+                INSERT INTO technician_skills (tenant_id, technician_id, skill_id)
+                VALUES (current_setting('app.tenant_id', true):: uuid, %s, %s)
+                """,
+                (tech_id, body.skill_id),
+            )
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="tech or skill not visible for this tenant")
+    except psycopg.errors.UniqueViolation:
+        raise HTTPException(status_code=409, detail="skill already added to this technician")
+    return {"tech_id": str(tech_id), "skill_id": str(body.skill_id)}
+
+@app.get("/techs/{tech_id}/skills")
+def list_tech_skills(tech_id: UUID, conn: psycopg.Connection= Depends(get_db)):
+    with conn.cursor() as csr:
+        csr.execute(
+            """
+            SELECT skill_id
+            FROM technician_skills
+            WHERE technician_id = %s
+            ORDER BY skill_id 
+
+            """,
+            (tech_id,),
+        )
+        rows= csr.fetchall()
+    return [{"skill_id": str(row[0])} for row in rows]
+
+
+@app.post("/shifts", status_code=201)
+def create_shift(body: ShiftIn, conn: psycopg.Connection = Depends(get_db)):
+    if body.ends_at <= body.starts_at:
+        raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
+    shift_id = uuid4()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO shifts (id, tenant_id, technician_id, starts_at, ends_at)
+                VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+                """,
+                (shift_id, body.technician_id, body.starts_at, body.ends_at),
+            )
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="tech not visible for this tenant")
+    return {"shift_id": str(shift_id)}
+
+@app.get("/shifts")
+def list_shifts(
+    technician_id: UUID | None = None,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    with conn.cursor() as cur:
+        # if skill id is selceted or given from the user input then we will filter the shifts by the skill id
+        if technician_id is None:
+            cur.execute(
+                """
+                SELECT id, technician_id, starts_at, ends_at
+                FROM shifts
+                ORDER BY starts_at, id
+                """
+            )
+        else:
+            cur.execute(
+                """
+                SELECT id, technician_id, starts_at, ends_at
+                FROM shifts
+                WHERE technician_id = %s
+                ORDER BY starts_at, id
+                """,
+                (technician_id,),
+            )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "technician_id": str(r[1]),
+            "starts_at": r[2].isoformat(),
+            "ends_at": r[3].isoformat(),
+        }
+        for r in rows
+    ]
