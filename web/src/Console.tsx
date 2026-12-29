@@ -1,11 +1,32 @@
+import { useEffect, useState } from 'react'
+
 type Props = {
-  
   tenant: string
   name: string
   onSignOut: () => void
 }
 
+type Job = {
+  id: string
+  title: string
+}
+
 export default function Console({ tenant, name, onSignOut }: Props) {
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetch('http://localhost:8001/jobs/exceptions', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load queue')
+        return res.json()
+      })
+      .then((data: Job[]) => setJobs(data))
+      .catch(() => setError('Could not load queue'))
+  }, [tenant])
+
   return (
     <div className="shell">
       <aside className="rail">
@@ -47,7 +68,16 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             <span>Job</span>
             <span>Status</span>
           </div>
-          <p className="muted empty">Queue loads here.</p>
+          {error && <p className="muted empty">{error}</p>}
+          {!error && jobs.length === 0 && (
+            <p className="muted empty">Queue is clear.</p>
+          )}
+          {jobs.map((job) => (
+            <div className="board-row" key={job.id}>
+              <span>{job.title}</span>
+              <span className="chip chip-warn">exception</span>
+            </div>
+          ))}
         </section>
       </main>
     </div>
