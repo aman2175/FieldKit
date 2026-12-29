@@ -10,6 +10,7 @@ type Job = {
   id: string
   title: string
   status?: string
+  reason?: string | null
 }
 
 type Tech = {
@@ -326,8 +327,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             </div>
 
             <section className="board">
-              <div className="board-head">
+              <div className="board-head queue">
                 <span>Job</span>
+                <span>Reason</span>
                 <span>Status</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
@@ -336,11 +338,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               )}
               {jobs.map((job) => (
                 <button
-                  className={selectedId === job.id ? 'board-row selected' : 'board-row'}
+                  className={selectedId === job.id ? 'board-row queue selected' : 'board-row queue'}
                   key={job.id}
                   onClick={() => setSelectedId(job.id)}
                 >
                   <span>{job.title}</span>
+                  <span className="muted">{job.reason ?? '—'}</span>
                   <span className="chip chip-warn">exception</span>
                 </button>
               ))}

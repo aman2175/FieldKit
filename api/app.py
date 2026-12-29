@@ -85,14 +85,24 @@ def get_pct_auto_assign(conn: psycopg.Connection= Depends(get_db)):
 def list_exceptions(conn: psycopg.Connection= Depends(get_db)):
     with conn.cursor() as cur:
         cur.execute("""
-        SELECT id, title 
-        FROM jobs
-        WHERE status = 'exception'
-        ORDER BY id
+        SELECT j.id, j.title, o.payload->>'reason'
+        FROM jobs j
+        LEFT JOIN LATERAL (
+            SELECT payload
+            FROM outbox
+            WHERE aggregate_id = j.id
+              AND event_type = 'exception_opened'
+            ORDER BY occurred_at DESC
+            LIMIT 1
+        ) o ON true
+        WHERE j.status = 'exception'
+        ORDER BY j.id
         """)
         rows= cur.fetchall()
-    return [{"id": str(row[0]), "title": row[1]} for row in rows]
-    # list in rows, -> id is row one and title is row two
+    return [
+        {"id": str(row[0]), "title": row[1], "reason": row[2]}
+        for row in rows
+    ]
 
 
     
