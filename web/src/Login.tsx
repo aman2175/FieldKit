@@ -20,7 +20,7 @@ export default function Login({ onLogin }: Props) {
       <form className="login-card" onSubmit={submit}>
         <div className="login-mark">FK</div>
         <h1 className="login-title">Sign in to Fieldkit</h1>
-        <p className="login-sub">Choose dispatcher or technician</p>
+        <p className="login-sub">Choose dispatcher, technician, or warehouse</p>
 
         <label className="field">
           <span className="field-label">Tenant ID</span>
@@ -50,6 +50,7 @@ export default function Login({ onLogin }: Props) {
           >
             <option value="dispatcher">Dispatcher</option>
             <option value="tech">Technician</option>
+            <option value="warehouse">Warehouse</option>
           </select>
         </label>
 

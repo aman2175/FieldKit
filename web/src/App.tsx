@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Login from './Login.tsx'
 import Console from './Console.tsx'
 import Tech from './Tech.tsx'
+import Warehouse from './Warehouse.tsx'
 
 export default function App() {
   const [tenant, setTenant] = useState<string>(
@@ -38,6 +39,10 @@ export default function App() {
 
   if (role === 'tech') {
     return <Tech tenant={tenant} name={name} onSignOut={handleSignOut} />
+  }
+
+  if (role === 'warehouse') {
+    return <Warehouse tenant={tenant} name={name} onSignOut={handleSignOut} />
   }
 
   return <Console tenant={tenant} name={name} onSignOut={handleSignOut} />
