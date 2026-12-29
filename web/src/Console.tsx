@@ -11,6 +11,9 @@ type Job = {
   title: string
   status?: string
   reason?: string | null
+  customer_name?: string | null
+  site_address?: string | null
+  sla_due_at?: string | null
 }
 
 type Tech = {
@@ -80,6 +83,13 @@ type JobDetail = {
   skill_id: string | null
   assigned_tech_id: string | null
   sla_due_at: string | null
+  customer_name: string | null
+  customer_phone: string | null
+  site_address: string | null
+  site_lat: number | null
+  site_lon: number | null
+  skill_name: string | null
+  reason: string | null
 }
 
 type JobNote = {
@@ -439,6 +449,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         if (!res.ok) throw new Error('Could not confirm')
         setSelectedId('')
         setTechId('')
+        closeJobDetail()
         loadQueue()
         loadJobs()
       })
@@ -447,8 +458,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
 
   function showQueue() {
     setPage('queue')
+    setSelectedId('')
+    setTechId('')
     setError('')
+    closeJobDetail()
     loadQueue()
+    loadTechs()
   }
 
   function showJobs() {
@@ -762,9 +777,11 @@ export default function Console({ tenant, name, onSignOut }: Props) {
 
             <section className="board">
               <div className="board-head queue">
+                <span>Job ID</span>
                 <span>Job</span>
                 <span>Reason</span>
-                <span>Status</span>
+                <span>Customer</span>
+                <span>Location</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
               {!error && jobs.length === 0 && (
@@ -774,38 +791,178 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <button
                   className={selectedId === job.id ? 'board-row queue selected' : 'board-row queue'}
                   key={job.id}
-                  onClick={() => setSelectedId(job.id)}
+                  onClick={() => {
+                    setSelectedId(job.id)
+                    setTechId('')
+                    openJobDetail(job.id)
+                  }}
                 >
+                  <span className="job-id">{job.id.slice(0, 8)}</span>
                   <span>{job.title}</span>
-                  <span className="muted">{job.reason ?? '—'}</span>
-                  <span className="chip chip-warn">exception</span>
+                  <span className="chip chip-warn">{job.reason ?? '—'}</span>
+                  <span>{job.customer_name ?? '—'}</span>
+                  <span className="muted">{job.site_address ?? '—'}</span>
                 </button>
               ))}
             </section>
 
             {selectedId && (
-              <section className="confirm">
-                <p className="muted">
-                  Choose a technician for{' '}
-                  {jobs.find((job) => job.id === selectedId)?.title ?? 'this job'}
-                </p>
-                <select
-                  className="input"
-                  value={techId}
-                  onChange={(e) => setTechId(e.target.value)}
-                >
-                  <option value="">Select…</option>
-                  {techs.map((tech) => (
-                    <option key={tech.id} value={tech.id}>{tech.name}</option>
-                  ))}
-                </select>
-                <button
-                  className="btn btn-primary"
-                  onClick={confirm}
-                  disabled={!techId}
-                >
-                  Confirm assignment
-                </button>
+              <section className="detail">
+                <div className="detail-head">
+                  <div>
+                    <h2>{jobDetail?.title ?? '…'}</h2>
+                    <p className="muted">
+                      {jobDetail
+                        ? `${jobDetail.status} · ${jobDetail.job_type}`
+                        : 'loading…'}
+                    </p>
+                  </div>
+                  <div className="work-head-actions">
+                    {jobDetail?.status === 'exception' && (
+                      <button className="btn wh-add" onClick={replan}>
+                        Replan
+                      </button>
+                    )}
+                    <button
+                      className="btn wh-add"
+                      onClick={() => {
+                        setSelectedId('')
+                        setTechId('')
+                        closeJobDetail()
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                {jobDetail && (
+                  <dl className="detail-grid">
+                    <dt>Job ID</dt>
+                    <dd className="job-id">{jobDetail.id}</dd>
+                    <dt>Customer</dt>
+                    <dd>
+                      {jobDetail.customer_name ?? '—'}
+                      {jobDetail.customer_phone
+                        ? ` · ${jobDetail.customer_phone}`
+                        : ''}
+                    </dd>
+                    <dt>Location</dt>
+                    <dd>
+                      {jobDetail.site_address ?? '—'}
+                      {jobDetail.site_lat != null && jobDetail.site_lon != null
+                        ? ` · ${jobDetail.site_lat}, ${jobDetail.site_lon}`
+                        : ''}
+                    </dd>
+                    <dt>Skill</dt>
+                    <dd>{jobDetail.skill_name ?? '—'}</dd>
+                    <dt>SLA</dt>
+                    <dd>
+                      {jobDetail.sla_due_at
+                        ? new Date(jobDetail.sla_due_at).toLocaleString()
+                        : '—'}
+                    </dd>
+                    <dt>Reason</dt>
+                    <dd>
+                      <span className="chip chip-warn">
+                        {jobDetail.reason ?? '—'}
+                      </span>
+                    </dd>
+                    <dt>Assigned tech</dt>
+                    <dd>
+                      {jobDetail.assigned_tech_id
+                        ? techs.find((t) => t.id === jobDetail.assigned_tech_id)
+                            ?.name ?? jobDetail.assigned_tech_id.slice(0, 8)
+                        : '—'}
+                    </dd>
+                  </dl>
+                )}
+
+                <h3>Assign a technician</h3>
+                <div className="confirm">
+                  <select
+                    className="input"
+                    value={techId}
+                    onChange={(e) => setTechId(e.target.value)}
+                  >
+                    <option value="">Select…</option>
+                    {techs.map((tech) => (
+                      <option key={tech.id} value={tech.id}>{tech.name}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn btn-primary"
+                    onClick={confirm}
+                    disabled={!techId}
+                  >
+                    Confirm assignment
+                  </button>
+                </div>
+
+                <h3>Notes</h3>
+                {jobNotes.length === 0 && (
+                  <p className="muted empty">No notes yet.</p>
+                )}
+                {jobNotes.map((note) => (
+                  <div className="note" key={note.id}>
+                    <p className="muted small">
+                      {note.actor} · {new Date(note.created_at).toLocaleString()}
+                    </p>
+                    <p>{note.body}</p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addNote}>
+                  <input
+                    className="input"
+                    placeholder="Add a note"
+                    value={newNoteBody}
+                    onChange={(e) => setNewNoteBody(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newNoteBody}
+                  >
+                    Add note
+                  </button>
+                </form>
+
+                <h3>Part needs</h3>
+                {jobPartNeeds.length === 0 && (
+                  <p className="muted empty">Nothing needed.</p>
+                )}
+                {jobPartNeeds.map((need) => (
+                  <div className="note" key={need.id}>
+                    <p>
+                      {need.part_name}
+                      <span className="muted small">
+                        {' '}
+                        · {new Date(need.created_at).toLocaleString()}
+                      </span>
+                    </p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addPartNeed}>
+                  <select
+                    className="input"
+                    value={newPartNeedId}
+                    onChange={(e) => setNewPartNeedId(e.target.value)}
+                  >
+                    <option value="">Part…</option>
+                    {parts.map((part) => (
+                      <option key={part.id} value={part.id}>
+                        {part.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newPartNeedId}
+                  >
+                    Add need
+                  </button>
+                </form>
               </section>
             )}
           </>

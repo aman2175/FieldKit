@@ -85,8 +85,12 @@ def get_pct_auto_assign(conn: psycopg.Connection= Depends(get_db)):
 def list_exceptions(conn: psycopg.Connection= Depends(get_db)):
     with conn.cursor() as cur:
         cur.execute("""
-        SELECT j.id, j.title, o.payload->>'reason'
+        SELECT j.id, j.title, j.sla_due_at,
+               c.name, s.address,
+               o.payload->>'reason'
         FROM jobs j
+        LEFT JOIN customers c ON c.id = j.customer_id
+        LEFT JOIN sites s ON s.id = j.site_id
         LEFT JOIN LATERAL (
             SELECT payload
             FROM outbox
@@ -96,11 +100,18 @@ def list_exceptions(conn: psycopg.Connection= Depends(get_db)):
             LIMIT 1
         ) o ON true
         WHERE j.status = 'exception'
-        ORDER BY j.id
+        ORDER BY j.sla_due_at NULLS LAST, j.id
         """)
         rows= cur.fetchall()
     return [
-        {"id": str(row[0]), "title": row[1], "reason": row[2]}
+        {
+            "id": str(row[0]),
+            "title": row[1],
+            "sla_due_at": row[2].isoformat() if row[2] else None,
+            "customer_name": row[3],
+            "site_address": row[4],
+            "reason": row[5],
+        }
         for row in rows
     ]
 
@@ -353,20 +364,34 @@ def create_job_route(
 def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
     with conn.cursor() as csr:
         csr.execute(
-
             """
-            SELECT id, title, status, job_type, 
-            customer_id, site_id, skill_id,
-            assigned_tech_id, sla_due_at
-            FROM jobs
-            WHERE id = %s
+            SELECT j.id, j.title, j.status, j.job_type,
+                   j.customer_id, j.site_id, j.skill_id,
+                   j.assigned_tech_id, j.sla_due_at,
+                   c.name, c.phone,
+                   s.address, s.lat, s.lon,
+                   sk.name,
+                   o.payload->>'reason'
+            FROM jobs j
+            LEFT JOIN customers c ON c.id = j.customer_id
+            LEFT JOIN sites s ON s.id = j.site_id
+            LEFT JOIN skills sk ON sk.id = j.skill_id
+            LEFT JOIN LATERAL (
+                SELECT payload
+                FROM outbox
+                WHERE aggregate_id = j.id
+                  AND event_type = 'exception_opened'
+                ORDER BY occurred_at DESC
+                LIMIT 1
+            ) o ON true
+            WHERE j.id = %s
             """,
             (job_id,),
         )
         row = csr.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="job is not visible for this tenant or not found")
-            
+
     return {
             "id": str(row[0]),
             "title": row[1],
@@ -377,6 +402,13 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             "skill_id": str(row[6]) if row[6] else None,
             "assigned_tech_id": str(row[7]) if row[7] else None,
             "sla_due_at": row[8].isoformat() if row[8] else None,
+            "customer_name": row[9],
+            "customer_phone": row[10],
+            "site_address": row[11],
+            "site_lat": row[12],
+            "site_lon": row[13],
+            "skill_name": row[14],
+            "reason": row[15],
             }
 
 
