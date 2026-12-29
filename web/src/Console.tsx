@@ -14,6 +14,9 @@ type Job = {
   customer_name?: string | null
   site_address?: string | null
   sla_due_at?: string | null
+  assigned_tech_id?: string | null
+  assigned_tech_name?: string | null
+  assigned_by?: string | null
 }
 
 type Tech = {
@@ -85,11 +88,15 @@ type JobDetail = {
   sla_due_at: string | null
   customer_name: string | null
   customer_phone: string | null
+  customer_email: string | null
   site_address: string | null
   site_lat: number | null
   site_lon: number | null
+  site_ready: boolean | null
   skill_name: string | null
   reason: string | null
+  assigned_tech_name: string | null
+  assigned_by: string | null
 }
 
 type JobNote = {
@@ -119,6 +126,12 @@ function chipClass(status: string) {
     return 'chip chip-ok'
   }
   return 'chip'
+}
+
+function assignedByLabel(value: string | null | undefined) {
+  if (value === 'engine') return 'Engine'
+  if (value === 'dispatcher') return 'Dispatcher'
+  return '—'
 }
 
 export default function Console({ tenant, name, onSignOut }: Props) {
@@ -154,13 +167,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [newCustPhone, setNewCustPhone] = useState('')
   const [newCustEmail, setNewCustEmail] = useState('')
   const [newCustAddress, setNewCustAddress] = useState('')
-  const [newCustLat, setNewCustLat] = useState('')
-  const [newCustLon, setNewCustLon] = useState('')
   const [shifts, setShifts] = useState<Shift[]>([])
   const [showNewShift, setShowNewShift] = useState(false)
   const [newShiftTechId, setNewShiftTechId] = useState('')
   const [newShiftStart, setNewShiftStart] = useState('')
   const [newShiftEnd, setNewShiftEnd] = useState('')
+  const [jobStatusFilter, setJobStatusFilter] = useState('')
   const [detailJobId, setDetailJobId] = useState('')
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null)
   const [jobNotes, setJobNotes] = useState<JobNote[]>([])
@@ -187,8 +199,11 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load queue'))
   }
 
-  function loadJobs() {
-    fetch('http://localhost:8001/jobs', {
+  function loadJobs(status = jobStatusFilter) {
+    const url = status
+      ? `http://localhost:8001/jobs?status=${status}`
+      : 'http://localhost:8001/jobs'
+    fetch(url, {
       headers: { 'X-Tenant-Id': tenant },
     })
       .then((res) => {
@@ -437,9 +452,10 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   }, [tenant])
 
   function confirm() {
-    if (!selectedId || !techId) return
+    const jobId = selectedId || detailJobId
+    if (!jobId || !techId) return
     fetch(
-      `http://localhost:8001/jobs/${selectedId}/confirm?technician_id=${techId}`,
+      `http://localhost:8001/jobs/${jobId}/confirm?technician_id=${techId}`,
       {
         method: 'POST',
         headers: { 'X-Tenant-Id': tenant },
@@ -471,7 +487,15 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     setSelectedId('')
     setTechId('')
     setError('')
-    loadJobs()
+    closeJobDetail()
+    loadJobs(jobStatusFilter)
+    loadTechs()
+  }
+
+  function pickJobStatus(status: string) {
+    setJobStatusFilter(status)
+    closeJobDetail()
+    loadJobs(status)
   }
 
   function showTechs() {
@@ -628,7 +652,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
 
   function createCustomer(e: React.FormEvent) {
     e.preventDefault()
-    if (!newCustName || !newCustAddress || !newCustLat || !newCustLon) return
+    if (!newCustName || !newCustAddress) return
     fetch('http://localhost:8001/customers', {
       method: 'POST',
       headers: {
@@ -655,23 +679,22 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           body: JSON.stringify({
             customer_id: data.customer_id,
             address: newCustAddress,
-            lat: Number(newCustLat),
-            lon: Number(newCustLon),
           }),
         }),
       )
       .then((res) => {
+        if (res.status === 422) throw new Error('Address not found')
         if (!res.ok) throw new Error('Could not create site')
         setNewCustName('')
         setNewCustPhone('')
         setNewCustEmail('')
         setNewCustAddress('')
-        setNewCustLat('')
-        setNewCustLon('')
         setShowNewCustomer(false)
         loadNewJobOptions()
       })
-      .catch(() => setError('Could not create customer'))
+      .catch((err: Error) =>
+        setError(err.message === 'Address not found' ? err.message : 'Could not create customer'),
+      )
   }
 
   function createShift(e: React.FormEvent) {
@@ -870,11 +893,14 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                     </dd>
                     <dt>Assigned tech</dt>
                     <dd>
-                      {jobDetail.assigned_tech_id
-                        ? techs.find((t) => t.id === jobDetail.assigned_tech_id)
-                            ?.name ?? jobDetail.assigned_tech_id.slice(0, 8)
-                        : '—'}
+                      {jobDetail.assigned_tech_name
+                        ?? (jobDetail.assigned_tech_id
+                          ? techs.find((t) => t.id === jobDetail.assigned_tech_id)
+                              ?.name ?? jobDetail.assigned_tech_id.slice(0, 8)
+                          : '—')}
                     </dd>
+                    <dt>Assigned by</dt>
+                    <dd>{assignedByLabel(jobDetail.assigned_by)}</dd>
                   </dl>
                 )}
 
@@ -975,78 +1001,31 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <h1>Jobs</h1>
                 <p className="muted">Every job for this company.</p>
               </div>
-              <div className="work-head-actions">
-                <button
-                  className="btn wh-add"
-                  onClick={() => setShowNewCustomer((prev) => !prev)}
-                >
-                  {showNewCustomer ? 'Close' : 'New customer'}
-                </button>
-                <button
-                  className="btn btn-primary wh-add"
-                  onClick={() => setShowNewJob((prev) => !prev)}
-                >
-                  {showNewJob ? 'Close' : 'New job'}
-                </button>
-              </div>
+              <button
+                className="btn btn-primary wh-add"
+                onClick={() => setShowNewJob((prev) => !prev)}
+              >
+                {showNewJob ? 'Close' : 'New job'}
+              </button>
             </div>
 
-            {showNewCustomer && (
-              <form className="confirm" onSubmit={createCustomer}>
-                <input
-                  className="input"
-                  placeholder="Customer name"
-                  value={newCustName}
-                  onChange={(e) => setNewCustName(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="Phone (optional)"
-                  value={newCustPhone}
-                  onChange={(e) => setNewCustPhone(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="Email (optional)"
-                  value={newCustEmail}
-                  onChange={(e) => setNewCustEmail(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="Site address"
-                  value={newCustAddress}
-                  onChange={(e) => setNewCustAddress(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="number"
-                  step="0.0001"
-                  placeholder="Lat, e.g. 42.3314"
-                  value={newCustLat}
-                  onChange={(e) => setNewCustLat(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="number"
-                  step="0.0001"
-                  placeholder="Lon, e.g. -83.0458"
-                  value={newCustLon}
-                  onChange={(e) => setNewCustLon(e.target.value)}
-                />
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={
-                    !newCustName ||
-                    !newCustAddress ||
-                    !newCustLat ||
-                    !newCustLon
-                  }
-                >
-                  Create customer
-                </button>
-              </form>
-            )}
+            <div className="filters">
+              {['', 'open', 'exception', 'assigned', 'started', 'completed'].map(
+                (status) => (
+                  <button
+                    key={status || 'all'}
+                    className={
+                      jobStatusFilter === status
+                        ? 'filter-chip active'
+                        : 'filter-chip'
+                    }
+                    onClick={() => pickJobStatus(status)}
+                  >
+                    {status || 'All'}
+                  </button>
+                ),
+              )}
+            </div>
 
             {showNewJob && (
               <form className="confirm" onSubmit={createJob}>
@@ -1114,9 +1093,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             )}
 
             <section className="board">
-              <div className="board-head">
+              <div className="board-head jobs">
+                <span>Job ID</span>
                 <span>Job</span>
                 <span>Status</span>
+                <span>Assigned by</span>
+                <span>Customer</span>
+                <span>Location</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
               {!error && allJobs.length === 0 && (
@@ -1126,43 +1109,36 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <button
                   className={
                     detailJobId === job.id
-                      ? 'board-row selected'
-                      : 'board-row'
+                      ? 'board-row jobs selected'
+                      : 'board-row jobs'
                   }
                   key={job.id}
-                  onClick={() => openJobDetail(job.id)}
+                  onClick={() => {
+                    setSelectedId(job.id)
+                    setTechId('')
+                    openJobDetail(job.id)
+                  }}
                 >
+                  <span className="job-id">{job.id.slice(0, 8)}</span>
                   <span>{job.title}</span>
                   <span className={chipClass(job.status ?? '')}>
                     {job.status}
                   </span>
+                  <span className="muted">{assignedByLabel(job.assigned_by)}</span>
+                  <span>{job.customer_name ?? '—'}</span>
+                  <span className="muted">{job.site_address ?? '—'}</span>
                 </button>
               ))}
             </section>
 
-            {detailJobId && (
+            {detailJobId && page === 'jobs' && (
               <section className="detail">
                 <div className="detail-head">
                   <div>
                     <h2>{jobDetail?.title ?? '…'}</h2>
                     <p className="muted">
                       {jobDetail
-                        ? `${jobDetail.status} · SLA ${
-                            jobDetail.sla_due_at
-                              ? new Date(
-                                  jobDetail.sla_due_at,
-                                ).toLocaleString()
-                              : '—'
-                          }${
-                            jobDetail.assigned_tech_id
-                              ? ` · tech ${
-                                  techs.find(
-                                    (t) =>
-                                      t.id === jobDetail.assigned_tech_id,
-                                  )?.name ?? jobDetail.assigned_tech_id.slice(0, 8)
-                                }`
-                              : ''
-                          }`
+                        ? `${jobDetail.status} · ${jobDetail.job_type}`
                         : 'loading…'}
                     </p>
                   </div>
@@ -1172,11 +1148,88 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         Replan
                       </button>
                     )}
-                    <button className="btn wh-add" onClick={closeJobDetail}>
+                    <button
+                      className="btn wh-add"
+                      onClick={() => {
+                        setSelectedId('')
+                        setTechId('')
+                        closeJobDetail()
+                      }}
+                    >
                       Close
                     </button>
                   </div>
                 </div>
+
+                {jobDetail && (
+                  <dl className="detail-grid">
+                    <dt>Job ID</dt>
+                    <dd className="job-id">{jobDetail.id}</dd>
+                    <dt>Customer</dt>
+                    <dd>
+                      {jobDetail.customer_name ?? '—'}
+                      {jobDetail.customer_phone
+                        ? ` · ${jobDetail.customer_phone}`
+                        : ''}
+                      {jobDetail.customer_email
+                        ? ` · ${jobDetail.customer_email}`
+                        : ''}
+                    </dd>
+                    <dt>Location</dt>
+                    <dd>
+                      {jobDetail.site_address ?? '—'}
+                      {jobDetail.site_lat != null && jobDetail.site_lon != null
+                        ? ` · ${jobDetail.site_lat}, ${jobDetail.site_lon}`
+                        : ''}
+                      {jobDetail.site_ready === false ? ' · site not ready' : ''}
+                    </dd>
+                    <dt>Skill</dt>
+                    <dd>{jobDetail.skill_name ?? '—'}</dd>
+                    <dt>SLA</dt>
+                    <dd>
+                      {jobDetail.sla_due_at
+                        ? new Date(jobDetail.sla_due_at).toLocaleString()
+                        : '—'}
+                    </dd>
+                    <dt>Reason</dt>
+                    <dd>
+                      {jobDetail.reason ? (
+                        <span className="chip chip-warn">{jobDetail.reason}</span>
+                      ) : (
+                        '—'
+                      )}
+                    </dd>
+                    <dt>Assigned tech</dt>
+                    <dd>{jobDetail.assigned_tech_name ?? '—'}</dd>
+                    <dt>Assigned by</dt>
+                    <dd>{assignedByLabel(jobDetail.assigned_by)}</dd>
+                  </dl>
+                )}
+
+                {jobDetail?.status === 'exception' && (
+                  <>
+                    <h3>Assign a technician</h3>
+                    <div className="confirm">
+                      <select
+                        className="input"
+                        value={techId}
+                        onChange={(e) => setTechId(e.target.value)}
+                      >
+                        <option value="">Select…</option>
+                        {techs.map((tech) => (
+                          <option key={tech.id} value={tech.id}>{tech.name}</option>
+                        ))}
+                      </select>
+                      <button
+                        className="btn btn-primary"
+                        onClick={confirm}
+                        disabled={!techId}
+                      >
+                        Confirm assignment
+                      </button>
+                    </div>
+                  </>
+                )}
 
                 <h3>Notes</h3>
                 {jobNotes.length === 0 && (
@@ -1379,8 +1432,49 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   People you serve, and the sites they own.
                 </p>
               </div>
-              <span className="chip">{customers.length} customers</span>
+              <button
+                className="btn btn-primary wh-add"
+                onClick={() => setShowNewCustomer((prev) => !prev)}
+              >
+                {showNewCustomer ? 'Close' : 'New customer'}
+              </button>
             </div>
+
+            {showNewCustomer && (
+              <form className="confirm" onSubmit={createCustomer}>
+                <input
+                  className="input"
+                  placeholder="Customer name"
+                  value={newCustName}
+                  onChange={(e) => setNewCustName(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="Phone (optional)"
+                  value={newCustPhone}
+                  onChange={(e) => setNewCustPhone(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="Email (optional)"
+                  value={newCustEmail}
+                  onChange={(e) => setNewCustEmail(e.target.value)}
+                />
+                <input
+                  className="input"
+                  placeholder="Site address, e.g. 100 Queen St W, Toronto"
+                  value={newCustAddress}
+                  onChange={(e) => setNewCustAddress(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!newCustName || !newCustAddress}
+                >
+                  Create customer
+                </button>
+              </form>
+            )}
 
             <section className="board">
               <div className="board-head">
@@ -1390,7 +1484,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               {error && <p className="muted empty">{error}</p>}
               {!error && customers.length === 0 && (
                 <p className="muted empty">
-                  No customers yet. Add one on the Jobs page.
+                  No customers yet. Add one with New customer.
                 </p>
               )}
               {customers.map((cust) => {

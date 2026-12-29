@@ -1,5 +1,4 @@
 from dataclasses import replace
-
 from fastapi import FastAPI, Depends, Header, HTTPException
 from pydantic import BaseModel
 from uuid import UUID, uuid4
@@ -14,6 +13,23 @@ from services.assign_job import assign_job
 from api.redis_client import client as redis_client
 from services.postgres_assign_store import PostgresAssignStore
 from fastapi.middleware.cors import CORSMiddleware
+
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+import json
+
+def geocode(address: str) -> tuple[float, float]:
+    query = urlencode({"q": address,"format":"json", "limit":1})
+    req= Request(
+        f"https://nominatim.openstreetmap.org/search?{query}",
+        headers={"User-Agent": "Fieldkit/1.0"}
+    )
+
+    with urlopen(req, timeout=10) as resp:
+        rows=json.loads(resp.read().decode())
+    if not rows:
+        raise HTTPException(status_code=422, detail="address not found")
+    return float(rows[0]["lat"]), float(rows[0]["lon"])
 
 
 app=FastAPI(title="Fieldkit")
@@ -368,14 +384,17 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             SELECT j.id, j.title, j.status, j.job_type,
                    j.customer_id, j.site_id, j.skill_id,
                    j.assigned_tech_id, j.sla_due_at,
-                   c.name, c.phone,
-                   s.address, s.lat, s.lon,
+                   c.name, c.phone, c.email,
+                   s.address, s.lat, s.lon, s.ready,
                    sk.name,
-                   o.payload->>'reason'
+                   o.payload->>'reason',
+                   t.name,
+                   a.event_type
             FROM jobs j
             LEFT JOIN customers c ON c.id = j.customer_id
             LEFT JOIN sites s ON s.id = j.site_id
             LEFT JOIN skills sk ON sk.id = j.skill_id
+            LEFT JOIN technicians t ON t.id = j.assigned_tech_id
             LEFT JOIN LATERAL (
                 SELECT payload
                 FROM outbox
@@ -384,6 +403,14 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
                 ORDER BY occurred_at DESC
                 LIMIT 1
             ) o ON true
+            LEFT JOIN LATERAL (
+                SELECT event_type
+                FROM outbox
+                WHERE aggregate_id = j.id
+                  AND event_type IN ('auto_assigned', 'assigned', 'replanned')
+                ORDER BY occurred_at DESC
+                LIMIT 1
+            ) a ON true
             WHERE j.id = %s
             """,
             (job_id,),
@@ -404,40 +431,71 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             "sla_due_at": row[8].isoformat() if row[8] else None,
             "customer_name": row[9],
             "customer_phone": row[10],
-            "site_address": row[11],
-            "site_lat": row[12],
-            "site_lon": row[13],
-            "skill_name": row[14],
-            "reason": row[15],
+            "customer_email": row[11],
+            "site_address": row[12],
+            "site_lat": row[13],
+            "site_lon": row[14],
+            "site_ready": row[15],
+            "skill_name": row[16],
+            "reason": row[17],
+            "assigned_tech_name": row[18],
+            "assigned_by": _assigned_by(row[7], row[19]),
             }
+
+
+def _assigned_by(tech_id, event_type):
+    if tech_id is None:
+        return None
+    if event_type in ("auto_assigned", "replanned"):
+        return "engine"
+    if event_type == "assigned":
+        return "dispatcher"
+    return None
 
 
 
 @app.get("/jobs")
 def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_db)):
-
+    sql = """
+        SELECT j.id, j.title, j.status,
+               c.name, s.address,
+               j.assigned_tech_id, t.name,
+               a.event_type
+        FROM jobs j
+        LEFT JOIN customers c ON c.id = j.customer_id
+        LEFT JOIN sites s ON s.id = j.site_id
+        LEFT JOIN technicians t ON t.id = j.assigned_tech_id
+        LEFT JOIN LATERAL (
+            SELECT event_type
+            FROM outbox
+            WHERE aggregate_id = j.id
+              AND event_type IN ('auto_assigned', 'assigned', 'replanned')
+            ORDER BY occurred_at DESC
+            LIMIT 1
+        ) a ON true
+    """
     with conn.cursor() as csr:
         if status is None:
-            csr.execute(
-                """
-                SELECT id, title, status
-                FROM jobs
-                ORDER BY sla_due_at NULLS LAST, id
-                """
-            ) 
+            csr.execute(sql + " ORDER BY j.sla_due_at NULLS LAST, j.id")
         else:
             csr.execute(
-                """
-                SELECT id, title, status
-                FROM jobs
-                WHERE status = %s
-                ORDER BY sla_due_at NULLS LAST, id
-                """, 
+                sql + " WHERE j.status = %s ORDER BY j.sla_due_at NULLS LAST, j.id",
                 (status,),
-               #  ORDER BY sla_due_at NULLS LAST, id is NULL jobs are at the end and then sorted by id and time due at
             )
-        rows= csr.fetchall()
-    return [{"id": str(row[0]), "title":row[1], "status":row[2]} for row in rows]
+        rows = csr.fetchall()
+    return [
+        {
+            "id": str(row[0]),
+            "title": row[1],
+            "status": row[2],
+            "customer_name": row[3],
+            "site_address": row[4],
+            "assigned_tech_id": str(row[5]) if row[5] else None,
+            "assigned_tech_name": row[6],
+            "assigned_by": _assigned_by(row[5], row[7]),
+        }
+        for row in rows
+    ]
 
 
 # insert cusmtomer by dispatcher
@@ -491,8 +549,6 @@ def list_customers(conn: psycopg.Connection = Depends(get_db)):
 class SiteIn(BaseModel):
     customer_id: UUID
     address: str
-    lat: float
-    lon: float
     ready: bool = True
 
 
@@ -502,6 +558,7 @@ def create_site(
     conn: psycopg.Connection = Depends(get_db),
 ):
     site_id = uuid4()
+    lat, lon = geocode(body.address)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -513,7 +570,7 @@ def create_site(
                      %s, %s, %s, %s, %s)
                 """,
                 (site_id, body.customer_id, body.address,
-                 body.lat, body.lon, body.ready),
+                 lat, lon, body.ready),
             )
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(
