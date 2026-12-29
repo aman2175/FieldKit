@@ -15,9 +15,11 @@ type Job = {
 type Tech = {
   id: string
   name: string
+  phone: string | null
+  active: boolean
 }
 
-type Page = 'queue' | 'jobs'
+type Page = 'queue' | 'jobs' | 'techs'
 
 function chipClass(status: string) {
   if (status === 'exception') return 'chip chip-warn'
@@ -66,9 +68,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load jobs'))
   }
 
-  useEffect(() => {
-    loadQueue()
-    loadJobs()
+  function loadTechs() {
     fetch('http://localhost:8001/techs', {
       headers: { 'X-Tenant-Id': tenant },
     })
@@ -76,8 +76,17 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         if (!res.ok) throw new Error('Could not load techs')
         return res.json()
       })
-      .then((data: Tech[]) => setTechs(data))
+      .then((data: Tech[]) => {
+        setError('')
+        setTechs(data)
+      })
       .catch(() => setError('Could not load techs'))
+  }
+
+  useEffect(() => {
+    loadQueue()
+    loadJobs()
+    loadTechs()
   }, [tenant])
 
   function confirm() {
@@ -113,6 +122,14 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     loadJobs()
   }
 
+  function showTechs() {
+    setPage('techs')
+    setSelectedId('')
+    setTechId('')
+    setError('')
+    loadTechs()
+  }
+
   return (
     <div className="shell">
       <aside className="rail">
@@ -133,7 +150,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         >
           Jobs
         </button>
-        <a className="nav-item" href="#techs">Technicians</a>
+        <button
+          className={page === 'techs' ? 'nav-item active' : 'nav-item'}
+          onClick={showTechs}
+        >
+          Technicians
+        </button>
         <p className="rail-label">Operations</p>
         <a className="nav-item" href="#stock">Stock</a>
         <a className="nav-item" href="#metrics">Metrics</a>
@@ -234,6 +256,39 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   <span>{job.title}</span>
                   <span className={chipClass(job.status ?? '')}>
                     {job.status}
+                  </span>
+                </div>
+              ))}
+            </section>
+          </>
+        )}
+
+        {page === 'techs' && (
+          <>
+            <div className="work-head">
+              <div>
+                <h1>Technicians</h1>
+                <p className="muted">People who can take a job.</p>
+              </div>
+              <span className="chip">{techs.length} techs</span>
+            </div>
+
+            <section className="board">
+              <div className="board-head cols-3">
+                <span>Name</span>
+                <span>Phone</span>
+                <span>Status</span>
+              </div>
+              {error && <p className="muted empty">{error}</p>}
+              {!error && techs.length === 0 && (
+                <p className="muted empty">No technicians yet.</p>
+              )}
+              {techs.map((tech) => (
+                <div className="board-row cols-3" key={tech.id}>
+                  <span>{tech.name}</span>
+                  <span className="muted">{tech.phone ?? '—'}</span>
+                  <span className={tech.active ? 'chip chip-ok' : 'chip'}>
+                    {tech.active ? 'active' : 'inactive'}
                   </span>
                 </div>
               ))}

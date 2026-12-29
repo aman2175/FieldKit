@@ -240,6 +240,10 @@ a { color: inherit; text-decoration: none; }
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+.board-head.cols-3,
+.board-row.cols-3 {
+  grid-template-columns: 1fr 140px 120px;
+}
 .empty { padding: 18px; }
 
 .board-row {
