@@ -265,6 +265,8 @@ button.board-row:hover { background: #f8fafc; }
 .board-row:last-child { border-bottom: 0; }
 div.board-row { cursor: default; }
 
+.stock-board { margin-top: 16px; }
+
 .confirm {
   margin-top: 16px;
   display: flex;

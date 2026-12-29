@@ -19,7 +19,22 @@ type Tech = {
   active: boolean
 }
 
-type Page = 'queue' | 'jobs' | 'techs'
+type Truck = {
+  id: string
+  label: string
+}
+
+type Part = {
+  id: string
+  name: string
+}
+
+type StockRow = {
+  part_id: string
+  qty: number
+}
+
+type Page = 'queue' | 'jobs' | 'techs' | 'stock'
 
 function chipClass(status: string) {
   if (status === 'exception') return 'chip chip-warn'
@@ -34,8 +49,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [jobs, setJobs] = useState<Job[]>([])
   const [allJobs, setAllJobs] = useState<Job[]>([])
   const [techs, setTechs] = useState<Tech[]>([])
+  const [trucks, setTrucks] = useState<Truck[]>([])
+  const [parts, setParts] = useState<Part[]>([])
+  const [stock, setStock] = useState<StockRow[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [techId, setTechId] = useState('')
+  const [truckId, setTruckId] = useState('')
   const [error, setError] = useState('')
 
   function loadQueue() {
@@ -83,10 +102,54 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load techs'))
   }
 
+  function loadTrucks() {
+    fetch('http://localhost:8001/trucks', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load trucks')
+        return res.json()
+      })
+      .then((data: Truck[]) => {
+        setError('')
+        setTrucks(data)
+      })
+      .catch(() => setError('Could not load trucks'))
+  }
+
+  function loadParts() {
+    fetch('http://localhost:8001/parts', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load parts')
+        return res.json()
+      })
+      .then((data: Part[]) => setParts(data))
+      .catch(() => setError('Could not load parts'))
+  }
+
+  function loadStock(id: string) {
+    fetch(`http://localhost:8001/trucks/${id}/stock`, {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load stock')
+        return res.json()
+      })
+      .then((data: StockRow[]) => {
+        setError('')
+        setStock(data)
+      })
+      .catch(() => setError('Could not load stock'))
+  }
+
   useEffect(() => {
     loadQueue()
     loadJobs()
     loadTechs()
+    loadTrucks()
+    loadParts()
   }, [tenant])
 
   function confirm() {
@@ -130,6 +193,22 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     loadTechs()
   }
 
+  function showStock() {
+    setPage('stock')
+    setSelectedId('')
+    setTechId('')
+    setTruckId('')
+    setStock([])
+    setError('')
+    loadTrucks()
+    loadParts()
+  }
+
+  function pickTruck(id: string) {
+    setTruckId(id)
+    loadStock(id)
+  }
+
   return (
     <div className="shell">
       <aside className="rail">
@@ -157,7 +236,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           Technicians
         </button>
         <p className="rail-label">Operations</p>
-        <a className="nav-item" href="#stock">Stock</a>
+        <button
+          className={page === 'stock' ? 'nav-item active' : 'nav-item'}
+          onClick={showStock}
+        >
+          Stock
+        </button>
         <a className="nav-item" href="#metrics">Metrics</a>
 
         <div className="rail-foot">
@@ -293,6 +377,61 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 </div>
               ))}
             </section>
+          </>
+        )}
+
+        {page === 'stock' && (
+          <>
+            <div className="work-head">
+              <div>
+                <h1>Stock</h1>
+                <p className="muted">Parts on each van.</p>
+              </div>
+              <span className="chip">{trucks.length} vans</span>
+            </div>
+
+            <section className="board">
+              <div className="board-head">
+                <span>Van</span>
+                <span>Stock</span>
+              </div>
+              {error && <p className="muted empty">{error}</p>}
+              {!error && trucks.length === 0 && (
+                <p className="muted empty">No vans yet.</p>
+              )}
+              {trucks.map((truck) => (
+                <button
+                  className={truckId === truck.id ? 'board-row selected' : 'board-row'}
+                  key={truck.id}
+                  onClick={() => pickTruck(truck.id)}
+                >
+                  <span>{truck.label}</span>
+                  <span className="chip">van</span>
+                </button>
+              ))}
+            </section>
+
+            {truckId && (
+              <section className="board stock-board">
+                <div className="board-head">
+                  <span>
+                    {trucks.find((truck) => truck.id === truckId)?.label ?? 'Van'} parts
+                  </span>
+                  <span>Qty</span>
+                </div>
+                {!error && stock.length === 0 && (
+                  <p className="muted empty">This van is empty.</p>
+                )}
+                {stock.map((row) => (
+                  <div className="board-row" key={row.part_id}>
+                    <span>
+                      {parts.find((part) => part.id === row.part_id)?.name ?? row.part_id}
+                    </span>
+                    <span className="chip">{row.qty}</span>
+                  </div>
+                ))}
+              </section>
+            )}
           </>
         )}
       </main>
