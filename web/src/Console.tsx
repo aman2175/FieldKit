@@ -9,6 +9,7 @@ type Props = {
 type Job = {
   id: string
   title: string
+  status?: string
 }
 
 type Tech = {
@@ -16,8 +17,20 @@ type Tech = {
   name: string
 }
 
+type Page = 'queue' | 'jobs'
+
+function chipClass(status: string) {
+  if (status === 'exception') return 'chip chip-warn'
+  if (status === 'assigned' || status === 'started' || status === 'completed') {
+    return 'chip chip-ok'
+  }
+  return 'chip'
+}
+
 export default function Console({ tenant, name, onSignOut }: Props) {
+  const [page, setPage] = useState<Page>('queue')
   const [jobs, setJobs] = useState<Job[]>([])
+  const [allJobs, setAllJobs] = useState<Job[]>([])
   const [techs, setTechs] = useState<Tech[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [techId, setTechId] = useState('')
@@ -38,8 +51,24 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load queue'))
   }
 
+  function loadJobs() {
+    fetch('http://localhost:8001/jobs', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load jobs')
+        return res.json()
+      })
+      .then((data: Job[]) => {
+        setError('')
+        setAllJobs(data)
+      })
+      .catch(() => setError('Could not load jobs'))
+  }
+
   useEffect(() => {
     loadQueue()
+    loadJobs()
     fetch('http://localhost:8001/techs', {
       headers: { 'X-Tenant-Id': tenant },
     })
@@ -65,8 +94,23 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         setSelectedId('')
         setTechId('')
         loadQueue()
+        loadJobs()
       })
       .catch(() => setError('Could not confirm'))
+  }
+
+  function showQueue() {
+    setPage('queue')
+    setError('')
+    loadQueue()
+  }
+
+  function showJobs() {
+    setPage('jobs')
+    setSelectedId('')
+    setTechId('')
+    setError('')
+    loadJobs()
   }
 
   return (
@@ -77,8 +121,18 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           FIELDKIT
         </div>
         <p className="rail-label">Dispatch</p>
-        <a className="nav-item active" href="#queue">Exception queue</a>
-        <a className="nav-item" href="#jobs">Jobs</a>
+        <button
+          className={page === 'queue' ? 'nav-item active' : 'nav-item'}
+          onClick={showQueue}
+        >
+          Exception queue
+        </button>
+        <button
+          className={page === 'jobs' ? 'nav-item active' : 'nav-item'}
+          onClick={showJobs}
+        >
+          Jobs
+        </button>
         <a className="nav-item" href="#techs">Technicians</a>
         <p className="rail-label">Operations</p>
         <a className="nav-item" href="#stock">Stock</a>
@@ -97,59 +151,94 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       </header>
 
       <main className="work">
-        <div className="work-head">
-          <div>
-            <h1>Exception queue</h1>
-            <p className="muted">Jobs the engine will not finish alone.</p>
-          </div>
-          <span className="chip chip-warn">Needs a person</span>
-        </div>
+        {page === 'queue' && (
+          <>
+            <div className="work-head">
+              <div>
+                <h1>Exception queue</h1>
+                <p className="muted">Jobs the engine will not finish alone.</p>
+              </div>
+              <span className="chip chip-warn">Needs a person</span>
+            </div>
 
-        <section className="board">
-          <div className="board-head">
-            <span>Job</span>
-            <span>Status</span>
-          </div>
-          {error && <p className="muted empty">{error}</p>}
-          {!error && jobs.length === 0 && (
-            <p className="muted empty">Queue is clear.</p>
-          )}
-          {jobs.map((job) => (
-            <button
-              className={selectedId === job.id ? 'board-row selected' : 'board-row'}
-              key={job.id}
-              onClick={() => setSelectedId(job.id)}
-            >
-              <span>{job.title}</span>
-              <span className="chip chip-warn">exception</span>
-            </button>
-          ))}
-        </section>
-
-        {selectedId && (
-          <section className="confirm">
-            <p className="muted">
-              Choose a technician for{' '}
-              {jobs.find((job) => job.id === selectedId)?.title ?? 'this job'}
-            </p>
-            <select
-              className="input"
-              value={techId}
-              onChange={(e) => setTechId(e.target.value)}
-            >
-              <option value="">Select…</option>
-              {techs.map((tech) => (
-                <option key={tech.id} value={tech.id}>{tech.name}</option>
+            <section className="board">
+              <div className="board-head">
+                <span>Job</span>
+                <span>Status</span>
+              </div>
+              {error && <p className="muted empty">{error}</p>}
+              {!error && jobs.length === 0 && (
+                <p className="muted empty">Queue is clear.</p>
+              )}
+              {jobs.map((job) => (
+                <button
+                  className={selectedId === job.id ? 'board-row selected' : 'board-row'}
+                  key={job.id}
+                  onClick={() => setSelectedId(job.id)}
+                >
+                  <span>{job.title}</span>
+                  <span className="chip chip-warn">exception</span>
+                </button>
               ))}
-            </select>
-            <button
-              className="btn btn-primary"
-              onClick={confirm}
-              disabled={!techId}
-            >
-              Confirm assignment
-            </button>
-          </section>
+            </section>
+
+            {selectedId && (
+              <section className="confirm">
+                <p className="muted">
+                  Choose a technician for{' '}
+                  {jobs.find((job) => job.id === selectedId)?.title ?? 'this job'}
+                </p>
+                <select
+                  className="input"
+                  value={techId}
+                  onChange={(e) => setTechId(e.target.value)}
+                >
+                  <option value="">Select…</option>
+                  {techs.map((tech) => (
+                    <option key={tech.id} value={tech.id}>{tech.name}</option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-primary"
+                  onClick={confirm}
+                  disabled={!techId}
+                >
+                  Confirm assignment
+                </button>
+              </section>
+            )}
+          </>
+        )}
+
+        {page === 'jobs' && (
+          <>
+            <div className="work-head">
+              <div>
+                <h1>Jobs</h1>
+                <p className="muted">Every job for this company.</p>
+              </div>
+              <span className="chip">{allJobs.length} jobs</span>
+            </div>
+
+            <section className="board">
+              <div className="board-head">
+                <span>Job</span>
+                <span>Status</span>
+              </div>
+              {error && <p className="muted empty">{error}</p>}
+              {!error && allJobs.length === 0 && (
+                <p className="muted empty">No jobs yet.</p>
+              )}
+              {allJobs.map((job) => (
+                <div className="board-row" key={job.id}>
+                  <span>{job.title}</span>
+                  <span className={chipClass(job.status ?? '')}>
+                    {job.status}
+                  </span>
+                </div>
+              ))}
+            </section>
+          </>
         )}
       </main>
     </div>
