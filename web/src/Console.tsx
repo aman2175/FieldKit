@@ -70,6 +70,32 @@ type Shift = {
   ends_at: string
 }
 
+type JobDetail = {
+  id: string
+  title: string
+  status: string
+  job_type: string
+  customer_id: string | null
+  site_id: string | null
+  skill_id: string | null
+  assigned_tech_id: string | null
+  sla_due_at: string | null
+}
+
+type JobNote = {
+  id: string
+  actor: string
+  body: string
+  created_at: string
+}
+
+type JobPartNeed = {
+  id: string
+  part_id: string
+  part_name: string
+  created_at: string
+}
+
 type Page = 'queue' | 'jobs' | 'techs' | 'customers' | 'shifts' | 'stock' | 'metrics'
 
 function showPct(value: number | null) {
@@ -122,6 +148,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [newShiftTechId, setNewShiftTechId] = useState('')
   const [newShiftStart, setNewShiftStart] = useState('')
   const [newShiftEnd, setNewShiftEnd] = useState('')
+  const [detailJobId, setDetailJobId] = useState('')
+  const [jobDetail, setJobDetail] = useState<JobDetail | null>(null)
+  const [jobNotes, setJobNotes] = useState<JobNote[]>([])
+  const [jobPartNeeds, setJobPartNeeds] = useState<JobPartNeed[]>([])
+  const [newNoteBody, setNewNoteBody] = useState('')
+  const [newPartNeedId, setNewPartNeedId] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [techId, setTechId] = useState('')
   const [truckId, setTruckId] = useState('')
@@ -249,6 +281,96 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       })
       .then((data: Shift[]) => setShifts(data))
       .catch(() => setError('Could not load shifts'))
+  }
+
+  function openJobDetail(id: string) {
+    setDetailJobId(id)
+    setJobDetail(null)
+    setJobNotes([])
+    setJobPartNeeds([])
+    setNewNoteBody('')
+    setNewPartNeedId('')
+    Promise.all([
+      fetch(`http://localhost:8001/jobs/${id}`, {
+        headers: { 'X-Tenant-Id': tenant },
+      }),
+      fetch(`http://localhost:8001/jobs/${id}/notes`, {
+        headers: { 'X-Tenant-Id': tenant },
+      }),
+      fetch(`http://localhost:8001/jobs/${id}/part-needs`, {
+        headers: { 'X-Tenant-Id': tenant },
+      }),
+    ])
+      .then(async ([detailRes, notesRes, needsRes]) => {
+        if (!detailRes.ok || !notesRes.ok || !needsRes.ok) {
+          throw new Error('Could not load job detail')
+        }
+        setJobDetail(await detailRes.json())
+        setJobNotes(await notesRes.json())
+        setJobPartNeeds(await needsRes.json())
+      })
+      .catch(() => setError('Could not load job detail'))
+  }
+
+  function closeJobDetail() {
+    setDetailJobId('')
+    setJobDetail(null)
+    setJobNotes([])
+    setJobPartNeeds([])
+  }
+
+  function addNote(e: React.FormEvent) {
+    e.preventDefault()
+    if (!detailJobId || !newNoteBody) return
+    fetch(`http://localhost:8001/jobs/${detailJobId}/notes`, {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'X-Actor': 'dispatcher',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ body: newNoteBody }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not add note')
+        setNewNoteBody('')
+        openJobDetail(detailJobId)
+      })
+      .catch(() => setError('Could not add note'))
+  }
+
+  function addPartNeed(e: React.FormEvent) {
+    e.preventDefault()
+    if (!detailJobId || !newPartNeedId) return
+    fetch(`http://localhost:8001/jobs/${detailJobId}/part-needs`, {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ part_id: newPartNeedId }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not add part need')
+        setNewPartNeedId('')
+        openJobDetail(detailJobId)
+      })
+      .catch(() => setError('Could not add part need'))
+  }
+
+  function replan() {
+    if (!detailJobId) return
+    fetch(`http://localhost:8001/jobs/${detailJobId}/replan`, {
+      method: 'POST',
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not replan')
+        openJobDetail(detailJobId)
+        loadQueue()
+        loadJobs()
+      })
+      .catch(() => setError('Could not replan'))
   }
 
   function loadNewJobOptions() {
@@ -805,14 +927,127 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <p className="muted empty">No jobs yet.</p>
               )}
               {allJobs.map((job) => (
-                <div className="board-row" key={job.id}>
+                <button
+                  className={
+                    detailJobId === job.id
+                      ? 'board-row selected'
+                      : 'board-row'
+                  }
+                  key={job.id}
+                  onClick={() => openJobDetail(job.id)}
+                >
                   <span>{job.title}</span>
                   <span className={chipClass(job.status ?? '')}>
                     {job.status}
                   </span>
-                </div>
+                </button>
               ))}
             </section>
+
+            {detailJobId && (
+              <section className="detail">
+                <div className="detail-head">
+                  <div>
+                    <h2>{jobDetail?.title ?? '…'}</h2>
+                    <p className="muted">
+                      {jobDetail
+                        ? `${jobDetail.status} · SLA ${
+                            jobDetail.sla_due_at
+                              ? new Date(
+                                  jobDetail.sla_due_at,
+                                ).toLocaleString()
+                              : '—'
+                          }${
+                            jobDetail.assigned_tech_id
+                              ? ` · tech ${
+                                  techs.find(
+                                    (t) =>
+                                      t.id === jobDetail.assigned_tech_id,
+                                  )?.name ?? jobDetail.assigned_tech_id.slice(0, 8)
+                                }`
+                              : ''
+                          }`
+                        : 'loading…'}
+                    </p>
+                  </div>
+                  <div className="work-head-actions">
+                    {jobDetail?.status === 'exception' && (
+                      <button className="btn wh-add" onClick={replan}>
+                        Replan
+                      </button>
+                    )}
+                    <button className="btn wh-add" onClick={closeJobDetail}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                <h3>Notes</h3>
+                {jobNotes.length === 0 && (
+                  <p className="muted empty">No notes yet.</p>
+                )}
+                {jobNotes.map((note) => (
+                  <div className="note" key={note.id}>
+                    <p className="muted small">
+                      {note.actor} · {new Date(note.created_at).toLocaleString()}
+                    </p>
+                    <p>{note.body}</p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addNote}>
+                  <input
+                    className="input"
+                    placeholder="Add a note"
+                    value={newNoteBody}
+                    onChange={(e) => setNewNoteBody(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newNoteBody}
+                  >
+                    Add note
+                  </button>
+                </form>
+
+                <h3>Part needs</h3>
+                {jobPartNeeds.length === 0 && (
+                  <p className="muted empty">Nothing needed.</p>
+                )}
+                {jobPartNeeds.map((need) => (
+                  <div className="note" key={need.id}>
+                    <p>
+                      {need.part_name}
+                      <span className="muted small">
+                        {' '}
+                        · {new Date(need.created_at).toLocaleString()}
+                      </span>
+                    </p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addPartNeed}>
+                  <select
+                    className="input"
+                    value={newPartNeedId}
+                    onChange={(e) => setNewPartNeedId(e.target.value)}
+                  >
+                    <option value="">Part…</option>
+                    {parts.map((part) => (
+                      <option key={part.id} value={part.id}>
+                        {part.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newPartNeedId}
+                  >
+                    Add need
+                  </button>
+                </form>
+              </section>
+            )}
           </>
         )}
 

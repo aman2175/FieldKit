@@ -392,3 +392,20 @@ div.board-row { cursor: default; }
 
 .wh-add { width: auto; }
 .work-head-actions { display: flex; gap: 8px; }
+
+.detail {
+  margin-top: 16px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.detail h2 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+.detail h3 { margin: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.note { border-left: 3px solid var(--border); padding: 4px 10px; }
+.note p { margin: 0; }
+.small { font-size: 12px; }

@@ -176,6 +176,31 @@ def add_note_route(
         raise HTTPException(status_code=404, detail="job not visible for this tenant")
     return {"note_id": str(note_id), "job_id": str(job_id)}
 
+
+@app.get("/jobs/{job_id}/notes")
+def list_notes(job_id: UUID, conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, actor, body, created_at
+            FROM job_notes
+            WHERE job_id = %s
+            ORDER BY created_at, id
+            """,
+            (job_id,),
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "actor": r[1],
+            "body": r[2],
+            "created_at": r[3].isoformat(),
+        }
+        for r in rows
+    ]
+
+
 class PartNeedIn(BaseModel):
     part_id: UUID
 
@@ -196,6 +221,31 @@ def add_part_need_route(
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="job or part not visible for this tenant")
     return {"need_id": str(need_id), "job_id": str(job_id), "part_id": str(need.part_id)}
+
+
+@app.get("/jobs/{job_id}/part-needs")
+def list_part_needs(job_id: UUID, conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT n.id, n.part_id, p.name, n.created_at
+            FROM job_part_needs n
+            JOIN parts p ON p.id = n.part_id
+            WHERE n.job_id = %s
+            ORDER BY n.created_at, n.id
+            """,
+            (job_id,),
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "part_id": str(r[1]),
+            "part_name": r[2],
+            "created_at": r[3].isoformat(),
+        }
+        for r in rows
+    ]
 
 class RestockIn(BaseModel):
     part_id: UUID
