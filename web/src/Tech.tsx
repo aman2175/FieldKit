@@ -12,8 +12,33 @@ type Job = {
   status: string
 }
 
+type Part = {
+  id: string
+  name: string
+}
+
+type JobNote = {
+  id: string
+  actor: string
+  body: string
+  created_at: string
+}
+
+type JobPartNeed = {
+  id: string
+  part_id: string
+  part_name: string
+  created_at: string
+}
+
 export default function Tech({ tenant, name, onSignOut }: Props) {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [parts, setParts] = useState<Part[]>([])
+  const [expandedId, setExpandedId] = useState('')
+  const [jobNotes, setJobNotes] = useState<JobNote[]>([])
+  const [jobPartNeeds, setJobPartNeeds] = useState<JobPartNeed[]>([])
+  const [newNoteBody, setNewNoteBody] = useState('')
+  const [newPartNeedId, setNewPartNeedId] = useState('')
   const [error, setError] = useState('')
 
   function loadJobs() {
@@ -37,8 +62,91 @@ export default function Tech({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load jobs'))
   }
 
+  function loadParts() {
+    fetch('http://localhost:8001/parts', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: Part[]) => setParts(data))
+      .catch(() => {})
+  }
+
+  function loadDetail(id: string) {
+    Promise.all([
+      fetch(`http://localhost:8001/jobs/${id}/notes`, {
+        headers: { 'X-Tenant-Id': tenant },
+      }),
+      fetch(`http://localhost:8001/jobs/${id}/part-needs`, {
+        headers: { 'X-Tenant-Id': tenant },
+      }),
+    ])
+      .then(async ([notesRes, needsRes]) => {
+        if (!notesRes.ok || !needsRes.ok) {
+          throw new Error('Could not load detail')
+        }
+        setJobNotes(await notesRes.json())
+        setJobPartNeeds(await needsRes.json())
+      })
+      .catch(() => setError('Could not load detail'))
+  }
+
+  function toggleExpand(id: string) {
+    if (expandedId === id) {
+      setExpandedId('')
+      setJobNotes([])
+      setJobPartNeeds([])
+      setNewNoteBody('')
+      setNewPartNeedId('')
+      return
+    }
+    setExpandedId(id)
+    setNewNoteBody('')
+    setNewPartNeedId('')
+    loadDetail(id)
+  }
+
+  function addNote(e: React.FormEvent) {
+    e.preventDefault()
+    if (!expandedId || !newNoteBody) return
+    fetch(`http://localhost:8001/jobs/${expandedId}/notes`, {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'X-Actor': 'technician',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ body: newNoteBody }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not add note')
+        setNewNoteBody('')
+        loadDetail(expandedId)
+      })
+      .catch(() => setError('Could not add note'))
+  }
+
+  function addPartNeed(e: React.FormEvent) {
+    e.preventDefault()
+    if (!expandedId || !newPartNeedId) return
+    fetch(`http://localhost:8001/jobs/${expandedId}/part-needs`, {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ part_id: newPartNeedId }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not add part need')
+        setNewPartNeedId('')
+        loadDetail(expandedId)
+      })
+      .catch(() => setError('Could not add part need'))
+  }
+
   useEffect(() => {
     loadJobs()
+    loadParts()
   }, [tenant])
 
   function start(id: string) {
@@ -101,6 +209,79 @@ export default function Tech({ tenant, name, onSignOut }: Props) {
               <button className="btn btn-primary" onClick={() => complete(job.id)}>
                 Complete
               </button>
+            )}
+            <button className="btn" onClick={() => toggleExpand(job.id)}>
+              {expandedId === job.id ? 'Hide details' : 'Details'}
+            </button>
+
+            {expandedId === job.id && (
+              <div className="tech-detail">
+                <h3>Notes</h3>
+                {jobNotes.length === 0 && (
+                  <p className="muted empty">No notes yet.</p>
+                )}
+                {jobNotes.map((note) => (
+                  <div className="note" key={note.id}>
+                    <p className="muted small">
+                      {note.actor} ·{' '}
+                      {new Date(note.created_at).toLocaleString()}
+                    </p>
+                    <p>{note.body}</p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addNote}>
+                  <input
+                    className="input"
+                    placeholder="Add a note"
+                    value={newNoteBody}
+                    onChange={(e) => setNewNoteBody(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newNoteBody}
+                  >
+                    Save note
+                  </button>
+                </form>
+
+                <h3>Part needs</h3>
+                {jobPartNeeds.length === 0 && (
+                  <p className="muted empty">Nothing needed.</p>
+                )}
+                {jobPartNeeds.map((need) => (
+                  <div className="note" key={need.id}>
+                    <p>
+                      {need.part_name}
+                      <span className="muted small">
+                        {' '}
+                        · {new Date(need.created_at).toLocaleString()}
+                      </span>
+                    </p>
+                  </div>
+                ))}
+                <form className="confirm" onSubmit={addPartNeed}>
+                  <select
+                    className="input"
+                    value={newPartNeedId}
+                    onChange={(e) => setNewPartNeedId(e.target.value)}
+                  >
+                    <option value="">Part…</option>
+                    {parts.map((part) => (
+                      <option key={part.id} value={part.id}>
+                        {part.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!newPartNeedId}
+                  >
+                    Request part
+                  </button>
+                </form>
+              </div>
             )}
           </article>
         ))}
