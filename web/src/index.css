@@ -389,3 +389,6 @@ div.board-row { cursor: default; }
   background: #93c5fd;
   cursor: not-allowed;
 }
+
+.wh-add { width: auto; }
+.work-head-actions { display: flex; gap: 8px; }
