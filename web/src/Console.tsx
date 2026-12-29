@@ -34,7 +34,24 @@ type StockRow = {
   qty: number
 }
 
-type Page = 'queue' | 'jobs' | 'techs' | 'stock'
+type AutoAssignMetric = {
+  jobs: number
+  auto_assigned_jobs: number
+  pct_auto_assigned: number | null
+}
+
+type OnTimeMetric = {
+  jobs_completed: number
+  on_time: number
+  pct_on_time: number | null
+}
+
+type Page = 'queue' | 'jobs' | 'techs' | 'stock' | 'metrics'
+
+function showPct(value: number | null) {
+  if (value === null) return '—'
+  return `${value}%`
+}
 
 function chipClass(status: string) {
   if (status === 'exception') return 'chip chip-warn'
@@ -52,6 +69,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [trucks, setTrucks] = useState<Truck[]>([])
   const [parts, setParts] = useState<Part[]>([])
   const [stock, setStock] = useState<StockRow[]>([])
+  const [autoAssign, setAutoAssign] = useState<AutoAssignMetric | null>(null)
+  const [onTime, setOnTime] = useState<OnTimeMetric | null>(null)
   const [selectedId, setSelectedId] = useState('')
   const [techId, setTechId] = useState('')
   const [truckId, setTruckId] = useState('')
@@ -144,12 +163,38 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load stock'))
   }
 
+  function loadMetrics() {
+    fetch('http://localhost:8001/metrics/pct_auto_assign', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load metrics')
+        return res.json()
+      })
+      .then((data: AutoAssignMetric) => {
+        setError('')
+        setAutoAssign(data)
+      })
+      .catch(() => setError('Could not load metrics'))
+
+    fetch('http://localhost:8001/metrics/pct_on_time', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load metrics')
+        return res.json()
+      })
+      .then((data: OnTimeMetric) => setOnTime(data))
+      .catch(() => setError('Could not load metrics'))
+  }
+
   useEffect(() => {
     loadQueue()
     loadJobs()
     loadTechs()
     loadTrucks()
     loadParts()
+    loadMetrics()
   }, [tenant])
 
   function confirm() {
@@ -209,6 +254,14 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     loadStock(id)
   }
 
+  function showMetrics() {
+    setPage('metrics')
+    setSelectedId('')
+    setTechId('')
+    setError('')
+    loadMetrics()
+  }
+
   return (
     <div className="shell">
       <aside className="rail">
@@ -242,7 +295,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         >
           Stock
         </button>
-        <a className="nav-item" href="#metrics">Metrics</a>
+        <button
+          className={page === 'metrics' ? 'nav-item active' : 'nav-item'}
+          onClick={showMetrics}
+        >
+          Metrics
+        </button>
 
         <div className="rail-foot">
           <div className="who">{name}</div>
@@ -432,6 +490,41 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 ))}
               </section>
             )}
+          </>
+        )}
+
+        {page === 'metrics' && (
+          <>
+            <div className="work-head">
+              <div>
+                <h1>Metrics</h1>
+                <p className="muted">Warehouse numbers from dbt. The screen does not count jobs.</p>
+              </div>
+              <span className="chip">dbt</span>
+            </div>
+
+            {error && <p className="muted empty">{error}</p>}
+
+            <section className="metrics">
+              <article className="metric-card">
+                <p className="muted">Auto-assigned</p>
+                <p className="metric-value">{showPct(autoAssign?.pct_auto_assigned ?? null)}</p>
+                <p className="muted">
+                  {autoAssign
+                    ? `${autoAssign.auto_assigned_jobs} of ${autoAssign.jobs} jobs`
+                    : 'Loading…'}
+                </p>
+              </article>
+              <article className="metric-card">
+                <p className="muted">On time</p>
+                <p className="metric-value">{showPct(onTime?.pct_on_time ?? null)}</p>
+                <p className="muted">
+                  {onTime
+                    ? `${onTime.on_time} of ${onTime.jobs_completed} completed`
+                    : 'Loading…'}
+                </p>
+              </article>
+            </section>
           </>
         )}
       </main>
