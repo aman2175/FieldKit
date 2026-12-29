@@ -240,6 +240,42 @@ a { color: inherit; text-decoration: none; }
   display: grid;
   grid-template-columns: 1fr 140px;
   align-items: center;
+  width: 100%;
   padding: 12px 18px;
+  border: 0;
   border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.board-row:hover { background: #f8fafc; }
+.board-row.selected { background: #eff6ff; }
+.board-row:last-child { border-bottom: 0; }
+
+.confirm {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.confirm p { flex: 1 1 220px; }
+.confirm .input {
+  width: 220px;
+  flex: 0 1 220px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.confirm .btn-primary { width: auto; flex: 0 0 auto; }
+.confirm .btn-primary:disabled {
+  background: #93c5fd;
+  cursor: not-allowed;
 }

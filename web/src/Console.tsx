@@ -11,11 +11,19 @@ type Job = {
   title: string
 }
 
+type Tech = {
+  id: string
+  name: string
+}
+
 export default function Console({ tenant, name, onSignOut }: Props) {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [techs, setTechs] = useState<Tech[]>([])
+  const [selectedId, setSelectedId] = useState('')
+  const [techId, setTechId] = useState('')
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  function loadQueue() {
     fetch('http://localhost:8001/jobs/exceptions', {
       headers: { 'X-Tenant-Id': tenant },
     })
@@ -23,9 +31,43 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         if (!res.ok) throw new Error('Could not load queue')
         return res.json()
       })
-      .then((data: Job[]) => setJobs(data))
+      .then((data: Job[]) => {
+        setError('')
+        setJobs(data)
+      })
       .catch(() => setError('Could not load queue'))
+  }
+
+  useEffect(() => {
+    loadQueue()
+    fetch('http://localhost:8001/techs', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load techs')
+        return res.json()
+      })
+      .then((data: Tech[]) => setTechs(data))
+      .catch(() => setError('Could not load techs'))
   }, [tenant])
+
+  function confirm() {
+    if (!selectedId || !techId) return
+    fetch(
+      `http://localhost:8001/jobs/${selectedId}/confirm?technician_id=${techId}`,
+      {
+        method: 'POST',
+        headers: { 'X-Tenant-Id': tenant },
+      },
+    )
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not confirm')
+        setSelectedId('')
+        setTechId('')
+        loadQueue()
+      })
+      .catch(() => setError('Could not confirm'))
+  }
 
   return (
     <div className="shell">
@@ -73,12 +115,42 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             <p className="muted empty">Queue is clear.</p>
           )}
           {jobs.map((job) => (
-            <div className="board-row" key={job.id}>
+            <button
+              className={selectedId === job.id ? 'board-row selected' : 'board-row'}
+              key={job.id}
+              onClick={() => setSelectedId(job.id)}
+            >
               <span>{job.title}</span>
               <span className="chip chip-warn">exception</span>
-            </div>
+            </button>
           ))}
         </section>
+
+        {selectedId && (
+          <section className="confirm">
+            <p className="muted">
+              Choose a technician for{' '}
+              {jobs.find((job) => job.id === selectedId)?.title ?? 'this job'}
+            </p>
+            <select
+              className="input"
+              value={techId}
+              onChange={(e) => setTechId(e.target.value)}
+            >
+              <option value="">Select…</option>
+              {techs.map((tech) => (
+                <option key={tech.id} value={tech.id}>{tech.name}</option>
+              ))}
+            </select>
+            <button
+              className="btn btn-primary"
+              onClick={confirm}
+              disabled={!techId}
+            >
+              Confirm assignment
+            </button>
+          </section>
+        )}
       </main>
     </div>
   )
