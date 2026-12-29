@@ -392,6 +392,9 @@ div.board-row { cursor: default; }
 
 .wh-add { width: auto; }
 .work-head-actions { display: flex; gap: 8px; }
+.board-head.techs-grid, .board-row.techs-grid {
+  grid-template-columns: 1fr 160px 1fr 120px;
+}
 
 .detail {
   margin-top: 16px;

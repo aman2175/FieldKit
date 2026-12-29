@@ -28,6 +28,10 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
   const [truckId, setTruckId] = useState('')
   const [partId, setPartId] = useState('')
   const [qty, setQty] = useState('1')
+  const [showNewVan, setShowNewVan] = useState(false)
+  const [newVanLabel, setNewVanLabel] = useState('')
+  const [showNewPart, setShowNewPart] = useState(false)
+  const [newPartName, setNewPartName] = useState('')
   const [error, setError] = useState('')
 
   function loadTrucks() {
@@ -82,6 +86,46 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
     loadStock(id)
   }
 
+  function createVan(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newVanLabel) return
+    fetch('http://localhost:8001/trucks', {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ label: newVanLabel }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not create van')
+        setNewVanLabel('')
+        setShowNewVan(false)
+        loadTrucks()
+      })
+      .catch(() => setError('Could not create van'))
+  }
+
+  function createPart(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newPartName) return
+    fetch('http://localhost:8001/parts', {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: newPartName }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not create part')
+        setNewPartName('')
+        setShowNewPart(false)
+        loadParts()
+      })
+      .catch(() => setError('Could not create part'))
+  }
+
   function restock(e: React.FormEvent) {
     e.preventDefault()
     const amount = Number(qty)
@@ -114,8 +158,62 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
       </header>
 
       <main className="wh-work">
-        <h1>Van stock</h1>
-        <p className="muted">Pick a van, then add parts.</p>
+        <div className="work-head">
+          <div>
+            <h1>Van stock</h1>
+            <p className="muted">Pick a van, then add parts.</p>
+          </div>
+          <div className="work-head-actions">
+            <button
+              className="btn wh-add"
+              onClick={() => setShowNewPart((prev) => !prev)}
+            >
+              {showNewPart ? 'Close' : 'New part'}
+            </button>
+            <button
+              className="btn btn-primary wh-add"
+              onClick={() => setShowNewVan((prev) => !prev)}
+            >
+              {showNewVan ? 'Close' : 'New van'}
+            </button>
+          </div>
+        </div>
+
+        {showNewVan && (
+          <form className="confirm" onSubmit={createVan}>
+            <input
+              className="input"
+              placeholder="Van label, e.g. Van 7"
+              value={newVanLabel}
+              onChange={(e) => setNewVanLabel(e.target.value)}
+            />
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={!newVanLabel}
+            >
+              Create van
+            </button>
+          </form>
+        )}
+
+        {showNewPart && (
+          <form className="confirm" onSubmit={createPart}>
+            <input
+              className="input"
+              placeholder="Part name, e.g. 40uF capacitor"
+              value={newPartName}
+              onChange={(e) => setNewPartName(e.target.value)}
+            />
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={!newPartName}
+            >
+              Create part
+            </button>
+          </form>
+        )}
 
         {error && <p className="muted empty">{error}</p>}
 

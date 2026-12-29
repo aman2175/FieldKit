@@ -136,6 +136,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [newTechPhone, setNewTechPhone] = useState('')
   const [newTechTruckId, setNewTechTruckId] = useState('')
   const [newTechSkillId, setNewTechSkillId] = useState('')
+  const [techSkills, setTechSkills] = useState<Record<string, string[]>>({})
+  const [showNewSkill, setShowNewSkill] = useState(false)
+  const [newSkillName, setNewSkillName] = useState('')
   const [showNewCustomer, setShowNewCustomer] = useState(false)
   const [newCustName, setNewCustName] = useState('')
   const [newCustPhone, setNewCustPhone] = useState('')
@@ -200,6 +203,22 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       .then((data: Tech[]) => {
         setError('')
         setTechs(data)
+        return Promise.all(
+          data.map((tech) =>
+            fetch(`http://localhost:8001/techs/${tech.id}/skills`, {
+              headers: { 'X-Tenant-Id': tenant },
+            })
+              .then((res) => (res.ok ? res.json() : []))
+              .then((rows: { skill_id: string }[]) => [
+                tech.id,
+                rows.map((r) => r.skill_id),
+              ] as [string, string[]]),
+          ),
+        )
+      })
+      .then((entries) => {
+        if (!entries) return
+        setTechSkills(Object.fromEntries(entries))
       })
       .catch(() => setError('Could not load techs'))
   }
@@ -570,6 +589,26 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         loadTechs()
       })
       .catch(() => setError('Could not create tech'))
+  }
+
+  function createSkill(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newSkillName) return
+    fetch('http://localhost:8001/skills', {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: newSkillName }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not create skill')
+        setNewSkillName('')
+        setShowNewSkill(false)
+        loadNewJobOptions()
+      })
+      .catch(() => setError('Could not create skill'))
   }
 
   function createCustomer(e: React.FormEvent) {
@@ -1058,13 +1097,39 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <h1>Technicians</h1>
                 <p className="muted">People who can take a job.</p>
               </div>
-              <button
-                className="primary wh-add"
-                onClick={() => setShowNewTech(!showNewTech)}
-              >
-                {showNewTech ? 'Close' : 'New tech'}
-              </button>
+              <div className="work-head-actions">
+                <button
+                  className="btn wh-add"
+                  onClick={() => setShowNewSkill((prev) => !prev)}
+                >
+                  {showNewSkill ? 'Close' : 'New skill'}
+                </button>
+                <button
+                  className="btn btn-primary wh-add"
+                  onClick={() => setShowNewTech(!showNewTech)}
+                >
+                  {showNewTech ? 'Close' : 'New tech'}
+                </button>
+              </div>
             </div>
+
+            {showNewSkill && (
+              <form className="confirm" onSubmit={createSkill}>
+                <input
+                  className="input"
+                  placeholder="Skill, e.g. plumbing"
+                  value={newSkillName}
+                  onChange={(e) => setNewSkillName(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!newSkillName}
+                >
+                  Create skill
+                </button>
+              </form>
+            )}
 
             {showNewTech && (
               <form className="confirm" onSubmit={createTech}>
@@ -1116,24 +1181,34 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             )}
 
             <section className="board">
-              <div className="board-head cols-3">
+              <div className="board-head techs-grid">
                 <span>Name</span>
                 <span>Phone</span>
+                <span>Skills</span>
                 <span>Status</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
               {!error && techs.length === 0 && (
                 <p className="muted empty">No technicians yet.</p>
               )}
-              {techs.map((tech) => (
-                <div className="board-row cols-3" key={tech.id}>
-                  <span>{tech.name}</span>
-                  <span className="muted">{tech.phone ?? '—'}</span>
-                  <span className={tech.active ? 'chip chip-ok' : 'chip'}>
-                    {tech.active ? 'active' : 'inactive'}
-                  </span>
-                </div>
-              ))}
+              {techs.map((tech) => {
+                const myIds = techSkills[tech.id] ?? []
+                const myNames = myIds
+                  .map((id) => skills.find((s) => s.id === id)?.name)
+                  .filter(Boolean) as string[]
+                return (
+                  <div className="board-row techs-grid" key={tech.id}>
+                    <span>{tech.name}</span>
+                    <span className="muted">{tech.phone ?? '—'}</span>
+                    <span className="muted">
+                      {myNames.length === 0 ? '—' : myNames.join(', ')}
+                    </span>
+                    <span className={tech.active ? 'chip chip-ok' : 'chip'}>
+                      {tech.active ? 'active' : 'inactive'}
+                    </span>
+                  </div>
+                )
+              })}
             </section>
           </>
         )}
