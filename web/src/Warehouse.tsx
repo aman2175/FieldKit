@@ -9,6 +9,8 @@ type Props = {
 type Truck = {
   id: string
   label: string
+  tech_name?: string | null
+  part_qty?: number
 }
 
 type Part = {
@@ -183,7 +185,7 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
           <form className="confirm" onSubmit={createVan}>
             <input
               className="input"
-              placeholder="Van label, e.g. Van 7"
+              placeholder="Van number, e.g. Van 3"
               value={newVanLabel}
               onChange={(e) => setNewVanLabel(e.target.value)}
             />
@@ -218,18 +220,24 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
         {error && <p className="muted empty">{error}</p>}
 
         <section className="board">
-          <div className="board-head">
-            <span>Van</span>
-            <span>Stock</span>
+          <div className="board-head vans-grid">
+            <span>Van number</span>
+            <span>Technician</span>
+            <span>Parts qty</span>
           </div>
           {trucks.map((truck) => (
             <button
-              className={truckId === truck.id ? 'board-row selected' : 'board-row'}
+              className={
+                truckId === truck.id
+                  ? 'board-row vans-grid selected'
+                  : 'board-row vans-grid'
+              }
               key={truck.id}
               onClick={() => pickTruck(truck.id)}
             >
               <span>{truck.label}</span>
-              <span className="chip">van</span>
+              <span className="muted">{truck.tech_name ?? '—'}</span>
+              <span className="chip">{truck.part_qty ?? 0}</span>
             </button>
           ))}
         </section>

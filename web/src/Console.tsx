@@ -24,11 +24,15 @@ type Tech = {
   name: string
   phone: string | null
   active: boolean
+  truck_id: string | null
 }
 
 type Truck = {
   id: string
   label: string
+  tech_id: string | null
+  tech_name: string | null
+  part_qty: number
 }
 
 type Customer = {
@@ -159,6 +163,11 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [newTechPhone, setNewTechPhone] = useState('')
   const [newTechTruckId, setNewTechTruckId] = useState('')
   const [newTechSkillId, setNewTechSkillId] = useState('')
+  const [showNewVan, setShowNewVan] = useState(false)
+  const [newVanLabel, setNewVanLabel] = useState('')
+  const [selectedTechId, setSelectedTechId] = useState('')
+  const [assignVanId, setAssignVanId] = useState('')
+  const [assignTechId, setAssignTechId] = useState('')
   const [techSkills, setTechSkills] = useState<Record<string, string[]>>({})
   const [showNewSkill, setShowNewSkill] = useState(false)
   const [newSkillName, setNewSkillName] = useState('')
@@ -502,8 +511,10 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     setPage('techs')
     setSelectedId('')
     setTechId('')
+    setSelectedTechId('')
     setError('')
     loadTechs()
+    loadTrucks()
   }
 
   function showCustomers() {
@@ -525,14 +536,56 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     setTechId('')
     setTruckId('')
     setStock([])
+    setAssignTechId('')
     setError('')
     loadTrucks()
     loadParts()
+    loadTechs()
   }
 
   function pickTruck(id: string) {
     setTruckId(id)
+    const truck = trucks.find((row) => row.id === id)
+    setAssignTechId(truck?.tech_id ?? '')
     loadStock(id)
+  }
+
+  function createVan(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newVanLabel) return
+    fetch('http://localhost:8001/trucks', {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ label: newVanLabel }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not create van')
+        setNewVanLabel('')
+        setShowNewVan(false)
+        loadTrucks()
+      })
+      .catch(() => setError('Could not create van'))
+  }
+
+  function assignVan(techId: string, vanId: string) {
+    if (!techId) return
+    fetch(`http://localhost:8001/techs/${techId}/van`, {
+      method: 'POST',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ truck_id: vanId || null }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not assign van')
+        loadTechs()
+        loadTrucks()
+      })
+      .catch(() => setError('Could not assign van'))
   }
 
   function showMetrics() {
@@ -766,7 +819,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           className={page === 'stock' ? 'nav-item active' : 'nav-item'}
           onClick={showStock}
         >
-          Stock
+          Vans
         </button>
         <button
           className={page === 'metrics' ? 'nav-item active' : 'nav-item'}
@@ -1394,6 +1447,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               <div className="board-head techs-grid">
                 <span>Name</span>
                 <span>Phone</span>
+                <span>Van</span>
                 <span>Skills</span>
                 <span>Status</span>
               </div>
@@ -1406,20 +1460,60 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 const myNames = myIds
                   .map((id) => skills.find((s) => s.id === id)?.name)
                   .filter(Boolean) as string[]
+                const van = trucks.find((truck) => truck.id === tech.truck_id)
                 return (
-                  <div className="board-row techs-grid" key={tech.id}>
+                  <button
+                    className={
+                      selectedTechId === tech.id
+                        ? 'board-row techs-grid selected'
+                        : 'board-row techs-grid'
+                    }
+                    key={tech.id}
+                    onClick={() => {
+                      setSelectedTechId(tech.id)
+                      setAssignVanId(tech.truck_id ?? '')
+                    }}
+                  >
                     <span>{tech.name}</span>
                     <span className="muted">{tech.phone ?? '—'}</span>
+                    <span className="muted">{van?.label ?? '—'}</span>
                     <span className="muted">
                       {myNames.length === 0 ? '—' : myNames.join(', ')}
                     </span>
                     <span className={tech.active ? 'chip chip-ok' : 'chip'}>
                       {tech.active ? 'active' : 'inactive'}
                     </span>
-                  </div>
+                  </button>
                 )
               })}
             </section>
+
+            {selectedTechId && (
+              <section className="confirm">
+                <p className="muted">
+                  Assign a van to{' '}
+                  {techs.find((tech) => tech.id === selectedTechId)?.name ?? 'this tech'}
+                </p>
+                <select
+                  className="input"
+                  value={assignVanId}
+                  onChange={(e) => setAssignVanId(e.target.value)}
+                >
+                  <option value="">No van</option>
+                  {trucks.map((truck) => (
+                    <option key={truck.id} value={truck.id}>
+                      {truck.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => assignVan(selectedTechId, assignVanId)}
+                >
+                  Save van
+                </button>
+              </section>
+            )}
           </>
         )}
 
@@ -1590,16 +1684,40 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           <>
             <div className="work-head">
               <div>
-                <h1>Stock</h1>
-                <p className="muted">Parts on each van.</p>
+                <h1>Vans</h1>
+                <p className="muted">Van number, assigned tech, and parts on board.</p>
               </div>
-              <span className="chip">{trucks.length} vans</span>
+              <button
+                className="btn btn-primary wh-add"
+                onClick={() => setShowNewVan((prev) => !prev)}
+              >
+                {showNewVan ? 'Close' : 'New van'}
+              </button>
             </div>
 
+            {showNewVan && (
+              <form className="confirm" onSubmit={createVan}>
+                <input
+                  className="input"
+                  placeholder="Van number, e.g. Van 3"
+                  value={newVanLabel}
+                  onChange={(e) => setNewVanLabel(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!newVanLabel}
+                >
+                  Create van
+                </button>
+              </form>
+            )}
+
             <section className="board">
-              <div className="board-head">
-                <span>Van</span>
-                <span>Stock</span>
+              <div className="board-head vans-grid">
+                <span>Van number</span>
+                <span>Technician</span>
+                <span>Parts qty</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
               {!error && trucks.length === 0 && (
@@ -1607,17 +1725,48 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               )}
               {trucks.map((truck) => (
                 <button
-                  className={truckId === truck.id ? 'board-row selected' : 'board-row'}
+                  className={
+                    truckId === truck.id
+                      ? 'board-row vans-grid selected'
+                      : 'board-row vans-grid'
+                  }
                   key={truck.id}
                   onClick={() => pickTruck(truck.id)}
                 >
                   <span>{truck.label}</span>
-                  <span className="chip">van</span>
+                  <span className="muted">{truck.tech_name ?? '—'}</span>
+                  <span className="chip">{truck.part_qty}</span>
                 </button>
               ))}
             </section>
 
             {truckId && (
+              <>
+              <section className="confirm">
+                <p className="muted">
+                  Assign a technician to{' '}
+                  {trucks.find((truck) => truck.id === truckId)?.label ?? 'this van'}
+                </p>
+                <select
+                  className="input"
+                  value={assignTechId}
+                  onChange={(e) => setAssignTechId(e.target.value)}
+                >
+                  <option value="">Select tech…</option>
+                  {techs.map((tech) => (
+                    <option key={tech.id} value={tech.id}>
+                      {tech.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => assignVan(assignTechId, truckId)}
+                  disabled={!assignTechId}
+                >
+                  Save assignment
+                </button>
+              </section>
               <section className="board stock-board">
                 <div className="board-head">
                   <span>
@@ -1637,6 +1786,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   </div>
                 ))}
               </section>
+              </>
             )}
           </>
         )}

@@ -684,6 +684,44 @@ def list_techs(conn: psycopg.Connection = Depends(get_db)):
     ]
 
 
+class TechVanIn(BaseModel):
+    truck_id: UUID | None = None
+
+
+@app.post("/techs/{tech_id}/van")
+def assign_tech_van(
+    tech_id: UUID,
+    body: TechVanIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM technicians WHERE id = %s", (tech_id,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="tech not visible for this tenant")
+            if body.truck_id is not None:
+                cur.execute("SELECT id FROM trucks WHERE id = %s", (body.truck_id,))
+                if cur.fetchone() is None:
+                    raise HTTPException(status_code=404, detail="van not visible for this tenant")
+                cur.execute(
+                    """
+                    UPDATE technicians
+                    SET truck_id = NULL
+                    WHERE truck_id = %s AND id <> %s
+                    """,
+                    (body.truck_id, tech_id),
+                )
+            cur.execute(
+                "UPDATE technicians SET truck_id = %s WHERE id = %s",
+                (body.truck_id, tech_id),
+            )
+    except HTTPException:
+        raise
+    except psycopg.errors.ForeignKeyViolation:
+        raise HTTPException(status_code=404, detail="van not visible for this tenant")
+    return {"tech_id": str(tech_id), "truck_id": str(body.truck_id) if body.truck_id else None}
+
+
 @app.post("/techs/{tech_id}/location")
 def update_tech_location(
     tech_id: UUID,
@@ -868,9 +906,33 @@ def create_truck(body: TruckIn, conn: psycopg.Connection = Depends(get_db)):
 @app.get("/trucks")
 def list_trucks(conn: psycopg.Connection = Depends(get_db)):
     with conn.cursor() as cur:
-        cur.execute("SELECT id, label FROM trucks ORDER BY label, id")
+        cur.execute(
+            """
+            SELECT t.id, t.label,
+                   (SELECT tech.id FROM technicians tech
+                    WHERE tech.truck_id = t.id
+                    ORDER BY tech.name, tech.id
+                    LIMIT 1),
+                   (SELECT string_agg(tech.name, ', ' ORDER BY tech.name)
+                    FROM technicians tech
+                    WHERE tech.truck_id = t.id),
+                   COALESCE((SELECT SUM(vs.qty) FROM van_stock vs
+                             WHERE vs.truck_id = t.id), 0)
+            FROM trucks t
+            ORDER BY t.label, t.id
+            """
+        )
         rows = cur.fetchall()
-    return [{"id": str(r[0]), "label": r[1]} for r in rows]
+    return [
+        {
+            "id": str(r[0]),
+            "label": r[1],
+            "tech_id": str(r[2]) if r[2] else None,
+            "tech_name": r[3],
+            "part_qty": int(r[4]),
+        }
+        for r in rows
+    ]
 
 
 @app.post("/parts", status_code=201)
