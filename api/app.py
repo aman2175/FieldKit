@@ -18,6 +18,46 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import json
 
+def run_replan(job_id: UUID, conn: psycopg.Connection = Depends(get_db)):
+    now= datetime.now(timezone.utc)
+    job, candidates, facts = load_inputs(conn, job_id, now)
+
+    with conn.cursor() as cur:
+        cur.execute(
+        """
+        SELECT part_id FROM job_parts_needs
+        WHERE job_id = %s
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (job_id,),
+        )
+        row=cur.fetchone()
+        if row is not None:
+            job= replace(job, required_part_id= row[0])
+            facts= replace(facts, job_requires_part= True)
+
+            cur.execute(
+                """
+                UPDATE jobs SET required_part_id = %s
+                WHERE id = %s
+                """,
+                (row[0], job_id),
+                )
+            
+        scored= score_job(job, candidates, now)
+        token= str(uuid4())
+        if not try_acquire(redis_client, str(job_id), token):
+            raise HTTPException(status_code=409, detail="Job busy, try again later!!!")
+        try:
+            decision=decide(scored, facts)
+            store= PostgresAssignStore(conn, actor="dispatch_engine")
+            store.replan(job_id, decision)
+        finally:
+            release(redis_client, str(job_id), token)
+        return decision
+
+
 def geocode(address: str) -> tuple[float, float]:
     query = urlencode({"q": address,"format":"json", "limit":1})
     req= Request(
@@ -342,57 +382,24 @@ def restock_route(
 @app.post("/jobs/{job_id}/replan")
 def replan_route(
     job_id: UUID,
-    conn: psycopg.Connection = Depends(get_db),
-):
-    now = datetime.now(timezone.utc)
+    conn: psycopg.Connection = Depends(get_db),):
+
     try:
-        job, candidates, facts = load_inputs(conn, job_id, now)
+        decision=replan(job_id, conn)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT part_id FROM job_part_needs
-            WHERE job_id = %s
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            (job_id,),
-        )
-        row = cur.fetchone()
-    if row is not None:
-        job = replace(job, required_part_id=row[0])
-        facts = replace(facts, job_requires_part=True)
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE jobs SET required_part_id = %s WHERE id = %s",
-                (row[0], job_id),
-            )
-
-    scored = score_job(job, candidates, now)
-    token = str(uuid4())
-    if not try_acquire(redis_client, str(job_id), token):
-        raise HTTPException(status_code=409, detail="Job busy, try again later")
-    try:
-        decision = decide(scored, facts)
-        store = PostgresAssignStore(conn, actor="dispatch_engine")
-        store.replan(job_id, decision)
-    except LookupError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    finally:
-        release(redis_client, str(job_id), token)
-
     return {
-        "job_id": str(job_id),
+        
+        job_id: str(job_id),
         "auto_assign": decision.auto_assign,
         "reason": decision.reason,
         "technician_id": str(decision.technician_id) if decision.technician_id else None,
         "top_3": [str(c.technician_id) for c in decision.top_3],
     }
-
+    
 from typing import Literal
 
 class JobIn(BaseModel):
