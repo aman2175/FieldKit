@@ -17,13 +17,19 @@ type Job = {
   assigned_tech_id?: string | null
   assigned_tech_name?: string | null
   assigned_by?: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  assigned_at?: string | null
 }
 
 type Tech = {
   id: string
   name: string
+  email: string | null
   phone: string | null
   active: boolean
+  lat: number | null
+  lon: number | null
   truck_id: string | null
 }
 
@@ -38,12 +44,17 @@ type Truck = {
 type Customer = {
   id: string
   name: string
+  phone: string | null
+  email: string | null
 }
 
 type Site = {
   id: string
   customer_id: string
   address: string
+  lat: number | null
+  lon: number | null
+  ready: boolean
 }
 
 type Skill = {
@@ -78,6 +89,8 @@ type Shift = {
   technician_id: string
   starts_at: string
   ends_at: string
+  planned_hours: number | null
+  worked_hours: number
 }
 
 type JobDetail = {
@@ -101,6 +114,9 @@ type JobDetail = {
   reason: string | null
   assigned_tech_name: string | null
   assigned_by: string | null
+  started_at: string | null
+  completed_at: string | null
+  assigned_at: string | null
 }
 
 type JobNote = {
@@ -138,6 +154,41 @@ function assignedByLabel(value: string | null | undefined) {
   return '—'
 }
 
+function showCoord(lat: number | null | undefined, lon: number | null | undefined) {
+  if (lat == null || lon == null) return '—'
+  return `${lat}, ${lon}`
+}
+
+function showTime(value: string | null | undefined) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString()
+}
+
+function showShortTime(value: string | null | undefined) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+function showHours(value: number | null | undefined) {
+  if (value == null) return '—'
+  const hours = Math.floor(value)
+  const minutes = Math.round((value - hours) * 60)
+  if (hours === 0) return `${minutes}m`
+  if (minutes === 0) return `${hours}h`
+  return `${hours}h ${minutes}m`
+}
+
+function toLocalInput(iso: string) {
+  const date = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 export default function Console({ tenant, name, onSignOut }: Props) {
   const [page, setPage] = useState<Page>('queue')
   const [jobs, setJobs] = useState<Job[]>([])
@@ -166,7 +217,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [showNewVan, setShowNewVan] = useState(false)
   const [newVanLabel, setNewVanLabel] = useState('')
   const [selectedTechId, setSelectedTechId] = useState('')
-  const [assignVanId, setAssignVanId] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [personJobs, setPersonJobs] = useState<Job[]>([])
+  const [personShifts, setPersonShifts] = useState<Shift[]>([])
   const [assignTechId, setAssignTechId] = useState('')
   const [techSkills, setTechSkills] = useState<Record<string, string[]>>({})
   const [showNewSkill, setShowNewSkill] = useState(false)
@@ -177,6 +230,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [newCustEmail, setNewCustEmail] = useState('')
   const [newCustAddress, setNewCustAddress] = useState('')
   const [shifts, setShifts] = useState<Shift[]>([])
+  const [selectedShiftId, setSelectedShiftId] = useState('')
+  const [fixStart, setFixStart] = useState('')
+  const [fixEnd, setFixEnd] = useState('')
   const [showNewShift, setShowNewShift] = useState(false)
   const [newShiftTechId, setNewShiftTechId] = useState('')
   const [newShiftStart, setNewShiftStart] = useState('')
@@ -224,6 +280,33 @@ export default function Console({ tenant, name, onSignOut }: Props) {
         setAllJobs(data)
       })
       .catch(() => setError('Could not load jobs'))
+  }
+
+  function loadPersonJobs(query: string) {
+    fetch(`http://localhost:8001/jobs?${query}`, {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load jobs')
+        return res.json()
+      })
+      .then((data: Job[]) => {
+        setError('')
+        setPersonJobs(data)
+      })
+      .catch(() => setError('Could not load jobs'))
+  }
+
+  function loadPersonShifts(technicianId: string) {
+    fetch(`http://localhost:8001/shifts?technician_id=${technicianId}`, {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load shifts')
+        return res.json()
+      })
+      .then((data: Shift[]) => setPersonShifts(data))
+      .catch(() => setError('Could not load shifts'))
   }
 
   function loadTechs() {
@@ -512,6 +595,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
     setSelectedId('')
     setTechId('')
     setSelectedTechId('')
+    setPersonJobs([])
+    setPersonShifts([])
     setError('')
     loadTechs()
     loadTrucks()
@@ -519,15 +604,62 @@ export default function Console({ tenant, name, onSignOut }: Props) {
 
   function showCustomers() {
     setPage('customers')
+    setSelectedCustomerId('')
+    setPersonJobs([])
     setError('')
     loadNewJobOptions()
   }
 
+  function pickTech(tech: Tech) {
+    setSelectedTechId(tech.id)
+    setPersonJobs([])
+    setPersonShifts([])
+    loadPersonJobs(`technician_id=${tech.id}`)
+    loadPersonShifts(tech.id)
+  }
+
+  function pickCustomer(customerId: string) {
+    setSelectedCustomerId(customerId)
+    setPersonJobs([])
+    loadPersonJobs(`customer_id=${customerId}`)
+  }
+
   function showShifts() {
     setPage('shifts')
+    setSelectedShiftId('')
+    setFixStart('')
+    setFixEnd('')
     setError('')
     loadShifts()
     loadTechs()
+  }
+
+  function pickShift(shift: Shift) {
+    setSelectedShiftId(shift.id)
+    setFixStart(toLocalInput(shift.starts_at))
+    setFixEnd(toLocalInput(shift.ends_at))
+  }
+
+  function saveShiftFix(e: React.FormEvent) {
+    e.preventDefault()
+    if (!selectedShiftId || !fixStart || !fixEnd) return
+    fetch(`http://localhost:8001/shifts/${selectedShiftId}`, {
+      method: 'PATCH',
+      headers: {
+        'X-Tenant-Id': tenant,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        starts_at: new Date(fixStart).toISOString(),
+        ends_at: new Date(fixEnd).toISOString(),
+      }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not fix shift')
+        setError('')
+        loadShifts()
+      })
+      .catch(() => setError('Could not fix shift'))
   }
 
   function showStock() {
@@ -894,7 +1026,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                     </p>
                   </div>
                   <div className="work-head-actions">
-                    {jobDetail?.status === 'exception' && (
+                    {(jobDetail?.status === 'exception' ||
+                      (jobDetail?.status === 'started' && jobPartNeeds.length > 0)) && (
                       <button className="btn wh-add" onClick={replan}>
                         Replan
                       </button>
@@ -938,6 +1071,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         ? new Date(jobDetail.sla_due_at).toLocaleString()
                         : '—'}
                     </dd>
+                    <dt>Assigned</dt>
+                    <dd>{showTime(jobDetail.assigned_at)}</dd>
+                    <dt>Started</dt>
+                    <dd>{showTime(jobDetail.started_at)}</dd>
+                    <dt>Completed</dt>
+                    <dd>{showTime(jobDetail.completed_at)}</dd>
                     <dt>Reason</dt>
                     <dd>
                       <span className="chip chip-warn">
@@ -1150,6 +1289,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <span>Job ID</span>
                 <span>Job</span>
                 <span>Status</span>
+                <span>Assigned</span>
+                <span>Started</span>
+                <span>Completed</span>
                 <span>Assigned by</span>
                 <span>Customer</span>
                 <span>Location</span>
@@ -1177,6 +1319,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   <span className={chipClass(job.status ?? '')}>
                     {job.status}
                   </span>
+                  <span className="muted">{showShortTime(job.assigned_at)}</span>
+                  <span className="muted">{showShortTime(job.started_at)}</span>
+                  <span className="muted">{showShortTime(job.completed_at)}</span>
                   <span className="muted">{assignedByLabel(job.assigned_by)}</span>
                   <span>{job.customer_name ?? '—'}</span>
                   <span className="muted">{job.site_address ?? '—'}</span>
@@ -1196,7 +1341,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                     </p>
                   </div>
                   <div className="work-head-actions">
-                    {jobDetail?.status === 'exception' && (
+                    {(jobDetail?.status === 'exception' ||
+                      (jobDetail?.status === 'started' && jobPartNeeds.length > 0)) && (
                       <button className="btn wh-add" onClick={replan}>
                         Replan
                       </button>
@@ -1244,6 +1390,12 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         ? new Date(jobDetail.sla_due_at).toLocaleString()
                         : '—'}
                     </dd>
+                    <dt>Assigned</dt>
+                    <dd>{showTime(jobDetail.assigned_at)}</dd>
+                    <dt>Started</dt>
+                    <dd>{showTime(jobDetail.started_at)}</dd>
+                    <dt>Completed</dt>
+                    <dd>{showTime(jobDetail.completed_at)}</dd>
                     <dt>Reason</dt>
                     <dd>
                       {jobDetail.reason ? (
@@ -1469,10 +1621,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         : 'board-row techs-grid'
                     }
                     key={tech.id}
-                    onClick={() => {
-                      setSelectedTechId(tech.id)
-                      setAssignVanId(tech.truck_id ?? '')
-                    }}
+                    onClick={() => pickTech(tech)}
                   >
                     <span>{tech.name}</span>
                     <span className="muted">{tech.phone ?? '—'}</span>
@@ -1488,32 +1637,111 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               })}
             </section>
 
-            {selectedTechId && (
-              <section className="confirm">
-                <p className="muted">
-                  Assign a van to{' '}
-                  {techs.find((tech) => tech.id === selectedTechId)?.name ?? 'this tech'}
-                </p>
-                <select
-                  className="input"
-                  value={assignVanId}
-                  onChange={(e) => setAssignVanId(e.target.value)}
-                >
-                  <option value="">No van</option>
-                  {trucks.map((truck) => (
-                    <option key={truck.id} value={truck.id}>
-                      {truck.label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => assignVan(selectedTechId, assignVanId)}
-                >
-                  Save van
-                </button>
-              </section>
-            )}
+            {selectedTechId && (() => {
+              const tech = techs.find((row) => row.id === selectedTechId)
+              const van = trucks.find((truck) => truck.id === tech?.truck_id)
+              const myIds = techSkills[selectedTechId] ?? []
+              const myNames = myIds
+                .map((id) => skills.find((s) => s.id === id)?.name)
+                .filter(Boolean) as string[]
+              return (
+                <section className="detail">
+                  <div className="detail-head">
+                    <div>
+                      <h2>{tech?.name ?? 'Technician'}</h2>
+                      <p className="muted">
+                        {tech?.active ? 'active' : 'inactive'}
+                        {van ? ` · ${van.label}` : ' · no van'}
+                      </p>
+                    </div>
+                    <button
+                      className="btn wh-add"
+                      onClick={() => {
+                        setSelectedTechId('')
+                        setPersonJobs([])
+                        setPersonShifts([])
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <dl className="detail-grid">
+                    <dt>Tech ID</dt>
+                    <dd className="job-id">{selectedTechId}</dd>
+                    <dt>Email</dt>
+                    <dd>{tech?.email ?? '—'}</dd>
+                    <dt>Phone</dt>
+                    <dd>{tech?.phone ?? '—'}</dd>
+                    <dt>Live location</dt>
+                    <dd>{showCoord(tech?.lat, tech?.lon)}</dd>
+                    <dt>Van</dt>
+                    <dd>{van?.label ?? '—'}</dd>
+                    <dt>Skills</dt>
+                    <dd>{myNames.length === 0 ? '—' : myNames.join(', ')}</dd>
+                  </dl>
+
+                  <h3>Jobs</h3>
+                  <section className="board person-jobs">
+                    <div className="board-head tech-jobs-grid">
+                      <span>Job ID</span>
+                      <span>Title</span>
+                      <span>Status</span>
+                      <span>Customer</span>
+                      <span>Assigned</span>
+                      <span>Started</span>
+                      <span>Completed</span>
+                    </div>
+                    {personJobs.length === 0 && (
+                      <p className="muted empty">No jobs for this technician.</p>
+                    )}
+                    {personJobs.map((job) => (
+                      <div className="board-row tech-jobs-grid" key={job.id}>
+                        <span className="job-id">{job.id.slice(0, 8)}</span>
+                        <span>{job.title}</span>
+                        <span className={chipClass(job.status ?? '')}>
+                          {job.status ?? '—'}
+                        </span>
+                        <span>{job.customer_name ?? '—'}</span>
+                        <span className="muted">{showShortTime(job.assigned_at)}</span>
+                        <span className="muted">{showShortTime(job.started_at)}</span>
+                        <span className="muted">{showShortTime(job.completed_at)}</span>
+                      </div>
+                    ))}
+                  </section>
+
+                  <h3>Shifts</h3>
+                  <p className="muted">
+                    Total worked:{' '}
+                    {showHours(
+                      personShifts.reduce((sum, shift) => sum + (shift.worked_hours ?? 0), 0),
+                    )}
+                  </p>
+                  <section className="board">
+                    <div className="board-head person-shifts-grid">
+                      <span>Planned</span>
+                      <span>Starts</span>
+                      <span>Ends</span>
+                      <span>Worked</span>
+                    </div>
+                    {personShifts.length === 0 && (
+                      <p className="muted empty">No shifts yet.</p>
+                    )}
+                    {personShifts.map((shift) => (
+                      <div className="board-row person-shifts-grid" key={shift.id}>
+                        <span>{showHours(shift.planned_hours)}</span>
+                        <span className="muted">
+                          {new Date(shift.starts_at).toLocaleString()}
+                        </span>
+                        <span className="muted">
+                          {new Date(shift.ends_at).toLocaleString()}
+                        </span>
+                        <span>{showHours(shift.worked_hours)}</span>
+                      </div>
+                    ))}
+                  </section>
+                </section>
+              )
+            })()}
           </>
         )}
 
@@ -1586,17 +1814,109 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   (s) => s.customer_id === cust.id,
                 )
                 return (
-                  <div className="board-row" key={cust.id}>
+                  <button
+                    className={
+                      selectedCustomerId === cust.id
+                        ? 'board-row selected'
+                        : 'board-row'
+                    }
+                    key={cust.id}
+                    onClick={() => pickCustomer(cust.id)}
+                  >
                     <span>{cust.name}</span>
                     <span className="muted">
                       {custSites.length === 0
                         ? '—'
                         : custSites.map((s) => s.address).join(' · ')}
                     </span>
-                  </div>
+                  </button>
                 )
               })}
             </section>
+
+            {selectedCustomerId && (() => {
+              const cust = customers.find((row) => row.id === selectedCustomerId)
+              const custSites = sites.filter(
+                (s) => s.customer_id === selectedCustomerId,
+              )
+              return (
+                <section className="detail">
+                  <div className="detail-head">
+                    <div>
+                      <h2>{cust?.name ?? 'Customer'}</h2>
+                      <p className="muted">
+                        {custSites.length} site{custSites.length === 1 ? '' : 's'}
+                        {' · '}
+                        {personJobs.length} job{personJobs.length === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <button
+                      className="btn wh-add"
+                      onClick={() => {
+                        setSelectedCustomerId('')
+                        setPersonJobs([])
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <dl className="detail-grid">
+                    <dt>Customer ID</dt>
+                    <dd className="job-id">{selectedCustomerId}</dd>
+                    <dt>Phone</dt>
+                    <dd>{cust?.phone ?? '—'}</dd>
+                    <dt>Email</dt>
+                    <dd>{cust?.email ?? '—'}</dd>
+                  </dl>
+
+                  <h3>Sites</h3>
+                  <section className="board person-jobs">
+                    <div className="board-head person-sites-grid">
+                      <span>Address</span>
+                      <span>Lat, lon</span>
+                      <span>Ready</span>
+                    </div>
+                    {custSites.length === 0 && (
+                      <p className="muted empty">No sites yet.</p>
+                    )}
+                    {custSites.map((site) => (
+                      <div className="board-row person-sites-grid" key={site.id}>
+                        <span>{site.address}</span>
+                        <span className="muted">{showCoord(site.lat, site.lon)}</span>
+                        <span className={site.ready ? 'chip chip-ok' : 'chip'}>
+                          {site.ready ? 'ready' : 'not ready'}
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+
+                  <h3>Jobs</h3>
+                  <section className="board person-jobs">
+                    <div className="board-head person-jobs-grid">
+                      <span>Job ID</span>
+                      <span>Title</span>
+                      <span>Status</span>
+                      <span>Technician</span>
+                      <span>Location</span>
+                    </div>
+                    {personJobs.length === 0 && (
+                      <p className="muted empty">No jobs for this customer.</p>
+                    )}
+                    {personJobs.map((job) => (
+                      <div className="board-row person-jobs-grid" key={job.id}>
+                        <span className="job-id">{job.id.slice(0, 8)}</span>
+                        <span>{job.title}</span>
+                        <span className={chipClass(job.status ?? '')}>
+                          {job.status ?? '—'}
+                        </span>
+                        <span>{job.assigned_tech_name ?? '—'}</span>
+                        <span className="muted">{job.site_address ?? '—'}</span>
+                      </div>
+                    ))}
+                  </section>
+                </section>
+              )
+            })()}
           </>
         )}
 
@@ -1606,57 +1926,40 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               <div>
                 <h1>Shifts</h1>
                 <p className="muted">
-                  When each tech is available. The engine only assigns jobs
-                  during a tech's current shift.
+                  Clock-ins from technician phones. The engine only assigns
+                  jobs during a tech's current shift.
                 </p>
               </div>
-              <button
-                className="btn btn-primary wh-add"
-                onClick={() => setShowNewShift((prev) => !prev)}
-              >
-                {showNewShift ? 'Close' : 'New shift'}
-              </button>
+              <span className="chip">{shifts.length} shifts</span>
             </div>
 
-            {showNewShift && (
-              <form className="confirm" onSubmit={createShift}>
-                <select
-                  className="input"
-                  value={newShiftTechId}
-                  onChange={(e) => setNewShiftTechId(e.target.value)}
-                >
-                  <option value="">Technician…</option>
-                  {techs.map((tech) => (
-                    <option key={tech.id} value={tech.id}>{tech.name}</option>
-                  ))}
-                </select>
-                <input
-                  className="input"
-                  type="datetime-local"
-                  value={newShiftStart}
-                  onChange={(e) => setNewShiftStart(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="datetime-local"
-                  value={newShiftEnd}
-                  onChange={(e) => setNewShiftEnd(e.target.value)}
-                />
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={!newShiftTechId || !newShiftStart || !newShiftEnd}
-                >
-                  Create shift
-                </button>
-              </form>
-            )}
+            <section className="board">
+              <div className="board-head shift-totals-grid">
+                <span>Technician</span>
+                <span>Shifts</span>
+                <span>Total worked</span>
+              </div>
+              {techs.map((tech) => {
+                const techShifts = shifts.filter((shift) => shift.technician_id === tech.id)
+                if (techShifts.length === 0) return null
+                const total = techShifts.reduce((sum, shift) => sum + (shift.worked_hours ?? 0), 0)
+                return (
+                  <div className="board-row shift-totals-grid" key={tech.id}>
+                    <span>{tech.name}</span>
+                    <span className="muted">{techShifts.length}</span>
+                    <span>{showHours(total)}</span>
+                  </div>
+                )
+              })}
+            </section>
 
             <section className="board">
-              <div className="board-head cols-3">
+              <div className="board-head shifts-grid">
                 <span>Technician</span>
+                <span>Planned</span>
                 <span>Starts</span>
                 <span>Ends</span>
+                <span>Worked</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
               {!error && shifts.length === 0 && (
@@ -1665,18 +1968,55 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               {shifts.map((shift) => {
                 const tech = techs.find((t) => t.id === shift.technician_id)
                 return (
-                  <div className="board-row cols-3" key={shift.id}>
+                  <button
+                    className={
+                      selectedShiftId === shift.id
+                        ? 'board-row shifts-grid selected'
+                        : 'board-row shifts-grid'
+                    }
+                    key={shift.id}
+                    onClick={() => pickShift(shift)}
+                  >
                     <span>{tech?.name ?? shift.technician_id.slice(0, 8)}</span>
+                    <span>{showHours(shift.planned_hours)}</span>
                     <span className="muted">
                       {new Date(shift.starts_at).toLocaleString()}
                     </span>
                     <span className="muted">
                       {new Date(shift.ends_at).toLocaleString()}
                     </span>
-                  </div>
+                    <span>{showHours(shift.worked_hours)}</span>
+                  </button>
                 )
               })}
             </section>
+
+            {selectedShiftId && (
+              <form className="confirm" onSubmit={saveShiftFix}>
+                <p className="muted">Fix clock time for this shift. Planned hours stay the same.</p>
+                <input
+                  className="input"
+                  type="datetime-local"
+                  step="1"
+                  value={fixStart}
+                  onChange={(e) => setFixStart(e.target.value)}
+                />
+                <input
+                  className="input"
+                  type="datetime-local"
+                  step="1"
+                  value={fixEnd}
+                  onChange={(e) => setFixEnd(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={!fixStart || !fixEnd}
+                >
+                  Save time
+                </button>
+              </form>
+            )}
           </>
         )}
 

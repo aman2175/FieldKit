@@ -205,7 +205,7 @@ class PostgresAssignStore:
                         """
                         UPDATE jobs
                         SET status = 'assigned', assigned_tech_id = %s
-                        WHERE id = %s AND status = 'started'
+                        WHERE id = %s AND status IN ('started', 'exception')
                         """,
                         (decision.technician_id, job_id),
                     )
@@ -214,12 +214,12 @@ class PostgresAssignStore:
                         """
                         UPDATE jobs
                         SET status = 'exception'
-                        WHERE id = %s AND status = 'started'
+                        WHERE id = %s AND status IN ('started', 'exception')
                         """,
                         (job_id,),
                     )
                 if cur.rowcount != 1:
-                    raise LookupError("job is not started for this tenant")
+                    raise LookupError("job is not started or exception for this tenant")
                 action = "replanned" if decision.auto_assign else "exception_opened"
                 cur.execute(
                     """

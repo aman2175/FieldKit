@@ -259,7 +259,8 @@ a { color: inherit; text-decoration: none; }
 }
 .board-head.jobs,
 .board-row.jobs {
-  grid-template-columns: 84px minmax(0, 1.1fr) 110px 110px minmax(0, 1fr) minmax(0, 1.1fr);
+  min-width: 1210px;
+  grid-template-columns: 84px minmax(140px, 1.2fr) 100px 130px 130px 130px 100px minmax(120px, 1fr) minmax(140px, 1.1fr);
 }
 .job-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -360,7 +361,20 @@ div.board-row { cursor: default; }
   margin: 0 auto;
   padding: 20px;
 }
-.tech-work h1 { margin: 0 0 4px; font-size: 22px; }
+.tech-work h1 { margin: 16px 0 4px; font-size: 22px; }
+.shift-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.shift-bar .input { width: 120px; }
+.shift-bar .btn-primary { width: auto; }
 .tech-card {
   margin-top: 12px;
   display: flex;
@@ -415,6 +429,38 @@ div.board-row { cursor: default; }
 }
 .board-head.vans-grid, .board-row.vans-grid {
   grid-template-columns: 1fr 1fr 120px;
+}
+.board-head.person-jobs-grid, .board-row.person-jobs-grid {
+  grid-template-columns: 84px minmax(0, 1.2fr) 110px minmax(0, 1fr) minmax(0, 1.2fr);
+}
+.board-head.tech-jobs-grid, .board-row.tech-jobs-grid {
+  min-width: 950px;
+  grid-template-columns: 84px minmax(140px, 1.2fr) 100px minmax(120px, 1fr) 130px 130px 130px;
+}
+.board-head.person-sites-grid, .board-row.person-sites-grid {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 110px;
+}
+.board-head.person-shifts-grid, .board-row.person-shifts-grid {
+  min-width: 720px;
+  grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr) 80px;
+}
+.board-head.shift-totals-grid, .board-row.shift-totals-grid {
+  grid-template-columns: minmax(0, 1fr) 80px 120px;
+}
+.board-head.shifts-grid, .board-row.shifts-grid {
+  min-width: 860px;
+  grid-template-columns: minmax(120px, 1fr) 80px minmax(0, 1.1fr) minmax(0, 1.1fr) 80px;
+}
+.person-jobs { margin-top: 4px; }
+.board-row.person-jobs-grid span,
+.board-head.person-jobs-grid span,
+.board-row.tech-jobs-grid span,
+.board-head.tech-jobs-grid span,
+.board-row.person-sites-grid span,
+.board-head.person-sites-grid span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .detail {

@@ -14,23 +14,30 @@ export default function App() {
   const [role, setRole] = useState<string>(
     () => localStorage.getItem('fk.role') ?? 'dispatcher'
   )
+  const [techId, setTechId] = useState<string>(
+    () => localStorage.getItem('fk.techId') ?? ''
+  )
 
-  function handleLogin(t: string, n: string, r: string) {
+  function handleLogin(t: string, n: string, r: string, id: string) {
     localStorage.setItem('fk.tenant', t)
     localStorage.setItem('fk.name', n)
     localStorage.setItem('fk.role', r)
+    localStorage.setItem('fk.techId', id)
     setTenant(t)
     setName(n)
     setRole(r)
+    setTechId(id)
   }
 
   function handleSignOut() {
     localStorage.removeItem('fk.tenant')
     localStorage.removeItem('fk.name')
     localStorage.removeItem('fk.role')
+    localStorage.removeItem('fk.techId')
     setTenant('')
     setName('')
     setRole('dispatcher')
+    setTechId('')
   }
 
   if (!tenant || !name) {
@@ -38,7 +45,15 @@ export default function App() {
   }
 
   if (role === 'tech') {
-    return <Tech tenant={tenant} name={name} onSignOut={handleSignOut} />
+    if (!techId) return <Login onLogin={handleLogin} />
+    return (
+      <Tech
+        tenant={tenant}
+        name={name}
+        techId={techId}
+        onSignOut={handleSignOut}
+      />
+    )
   }
 
   if (role === 'warehouse') {

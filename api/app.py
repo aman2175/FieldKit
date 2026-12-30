@@ -274,6 +274,52 @@ def list_part_needs(job_id: UUID, conn: psycopg.Connection = Depends(get_db)):
         for r in rows
     ]
 
+
+@app.get("/warehouse/part-needs")
+def list_warehouse_part_needs(conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT n.id, j.id, j.title, j.status,
+                   p.id, p.name,
+                   t.name, tr.id, tr.label,
+                   o.payload->>'reason',
+                   n.created_at
+            FROM job_part_needs n
+            JOIN jobs j ON j.id = n.job_id
+            JOIN parts p ON p.id = n.part_id
+            LEFT JOIN technicians t ON t.id = j.assigned_tech_id
+            LEFT JOIN trucks tr ON tr.id = t.truck_id
+            LEFT JOIN LATERAL (
+                SELECT payload
+                FROM outbox
+                WHERE aggregate_id = j.id
+                  AND event_type = 'exception_opened'
+                ORDER BY occurred_at DESC
+                LIMIT 1
+            ) o ON true
+            WHERE j.status IN ('started', 'exception')
+            ORDER BY n.created_at DESC, n.id
+            """
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "job_id": str(r[1]),
+            "job_title": r[2],
+            "job_status": r[3],
+            "part_id": str(r[4]),
+            "part_name": r[5],
+            "tech_name": r[6],
+            "truck_id": str(r[7]) if r[7] else None,
+            "van_label": r[8],
+            "reason": r[9],
+            "created_at": r[10].isoformat(),
+        }
+        for r in rows
+    ]
+
 class RestockIn(BaseModel):
     part_id: UUID
     qty: int
@@ -320,6 +366,11 @@ def replan_route(
     if row is not None:
         job = replace(job, required_part_id=row[0])
         facts = replace(facts, job_requires_part=True)
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE jobs SET required_part_id = %s WHERE id = %s",
+                (row[0], job_id),
+            )
 
     scored = score_job(job, candidates, now)
     token = str(uuid4())
@@ -389,7 +440,9 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
                    sk.name,
                    o.payload->>'reason',
                    t.name,
-                   a.event_type
+                   a.event_type,
+                   j.started_at, j.completed_at,
+                   a.occurred_at
             FROM jobs j
             LEFT JOIN customers c ON c.id = j.customer_id
             LEFT JOIN sites s ON s.id = j.site_id
@@ -404,7 +457,7 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
                 LIMIT 1
             ) o ON true
             LEFT JOIN LATERAL (
-                SELECT event_type
+                SELECT event_type, occurred_at
                 FROM outbox
                 WHERE aggregate_id = j.id
                   AND event_type IN ('auto_assigned', 'assigned', 'replanned')
@@ -440,6 +493,9 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             "reason": row[17],
             "assigned_tech_name": row[18],
             "assigned_by": _assigned_by(row[7], row[19]),
+            "started_at": row[20].isoformat() if row[20] else None,
+            "completed_at": row[21].isoformat() if row[21] else None,
+            "assigned_at": row[22].isoformat() if row[7] and row[22] else None,
             }
 
 
@@ -455,18 +511,25 @@ def _assigned_by(tech_id, event_type):
 
 
 @app.get("/jobs")
-def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_db)):
+def list_jobs(
+    status: str | None = None,
+    technician_id: UUID | None = None,
+    customer_id: UUID | None = None,
+    conn: psycopg.Connection= Depends(get_db),
+):
     sql = """
         SELECT j.id, j.title, j.status,
                c.name, s.address,
                j.assigned_tech_id, t.name,
-               a.event_type
+               a.event_type,
+               j.started_at, j.completed_at,
+               a.occurred_at
         FROM jobs j
         LEFT JOIN customers c ON c.id = j.customer_id
         LEFT JOIN sites s ON s.id = j.site_id
         LEFT JOIN technicians t ON t.id = j.assigned_tech_id
         LEFT JOIN LATERAL (
-            SELECT event_type
+            SELECT event_type, occurred_at
             FROM outbox
             WHERE aggregate_id = j.id
               AND event_type IN ('auto_assigned', 'assigned', 'replanned')
@@ -474,14 +537,22 @@ def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_d
             LIMIT 1
         ) a ON true
     """
+    clauses: list[str] = []
+    params: list[object] = []
+    if status is not None:
+        clauses.append("j.status = %s")
+        params.append(status)
+    if technician_id is not None:
+        clauses.append("j.assigned_tech_id = %s")
+        params.append(technician_id)
+    if customer_id is not None:
+        clauses.append("j.customer_id = %s")
+        params.append(customer_id)
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY j.sla_due_at NULLS LAST, j.id"
     with conn.cursor() as csr:
-        if status is None:
-            csr.execute(sql + " ORDER BY j.sla_due_at NULLS LAST, j.id")
-        else:
-            csr.execute(
-                sql + " WHERE j.status = %s ORDER BY j.sla_due_at NULLS LAST, j.id",
-                (status,),
-            )
+        csr.execute(sql, params)
         rows = csr.fetchall()
     return [
         {
@@ -493,6 +564,9 @@ def list_jobs(status: str | None = None, conn: psycopg.Connection= Depends(get_d
             "assigned_tech_id": str(row[5]) if row[5] else None,
             "assigned_tech_name": row[6],
             "assigned_by": _assigned_by(row[5], row[7]),
+            "started_at": row[8].isoformat() if row[8] else None,
+            "completed_at": row[9].isoformat() if row[9] else None,
+            "assigned_at": row[10].isoformat() if row[5] and row[10] else None,
         }
         for row in rows
     ]
@@ -754,7 +828,13 @@ class TechSkillIn(BaseModel):
 class ShiftIn(BaseModel):
     technician_id: UUID
     starts_at: datetime
-    ends_at: datetime 
+    ends_at: datetime
+    planned_hours: float | None = None
+
+
+class ShiftFixIn(BaseModel):
+    starts_at: datetime
+    ends_at: datetime
 # herewe are creating a skill id name is coming from the body indirectly coming  from the user input 
 @app.post("/skills", status_code=201)
 def create_skill(body: SkillIn, conn:psycopg.Connection= Depends(get_db)):
@@ -828,19 +908,30 @@ def list_tech_skills(tech_id: UUID, conn: psycopg.Connection= Depends(get_db)):
 def create_shift(body: ShiftIn, conn: psycopg.Connection = Depends(get_db)):
     if body.ends_at <= body.starts_at:
         raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
+    planned_hours = body.planned_hours
+    if planned_hours is None:
+        planned_hours = round((body.ends_at - body.starts_at).total_seconds() / 3600.0, 2)
     shift_id = uuid4()
     try:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO shifts (id, tenant_id, technician_id, starts_at, ends_at)
-                VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s)
+                INSERT INTO shifts (id, tenant_id, technician_id, starts_at, ends_at, planned_hours)
+                VALUES (%s, current_setting('app.tenant_id', true)::uuid, %s, %s, %s, %s)
                 """,
-                (shift_id, body.technician_id, body.starts_at, body.ends_at),
+                (shift_id, body.technician_id, body.starts_at, body.ends_at, planned_hours),
             )
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="tech not visible for this tenant")
     return {"shift_id": str(shift_id)}
+
+
+def _worked_hours(starts_at, ends_at):
+    now = datetime.now(timezone.utc)
+    until = ends_at if ends_at <= now else now
+    seconds = (until - starts_at).total_seconds()
+    return round(max(seconds, 0) / 3600.0, 2)
+
 
 @app.get("/shifts")
 def list_shifts(
@@ -852,7 +943,7 @@ def list_shifts(
         if technician_id is None:
             cur.execute(
                 """
-                SELECT id, technician_id, starts_at, ends_at
+                SELECT id, technician_id, starts_at, ends_at, planned_hours
                 FROM shifts
                 ORDER BY starts_at, id
                 """
@@ -860,7 +951,7 @@ def list_shifts(
         else:
             cur.execute(
                 """
-                SELECT id, technician_id, starts_at, ends_at
+                SELECT id, technician_id, starts_at, ends_at, planned_hours
                 FROM shifts
                 WHERE technician_id = %s
                 ORDER BY starts_at, id
@@ -874,9 +965,51 @@ def list_shifts(
             "technician_id": str(r[1]),
             "starts_at": r[2].isoformat(),
             "ends_at": r[3].isoformat(),
+            "planned_hours": float(r[4]) if r[4] is not None else None,
+            "worked_hours": _worked_hours(r[2], r[3]),
         }
         for r in rows
     ]
+
+
+@app.patch("/shifts/{shift_id}")
+def fix_shift(
+    shift_id: UUID,
+    body: ShiftFixIn,
+    conn: psycopg.Connection = Depends(get_db),
+):
+    if body.ends_at <= body.starts_at:
+        raise HTTPException(status_code=422, detail="ends_at must be after starts_at")
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE shifts
+            SET starts_at = %s, ends_at = %s
+            WHERE id = %s
+            """,
+            (body.starts_at, body.ends_at, shift_id),
+        )
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="shift not visible for this tenant")
+    return {"shift_id": str(shift_id), "fixed": True}
+
+
+@app.post("/shifts/{shift_id}/end")
+def end_shift(shift_id: UUID, conn: psycopg.Connection = Depends(get_db)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE shifts
+            SET ends_at = now()
+            WHERE id = %s
+              AND starts_at <= now()
+              AND ends_at > now()
+            """,
+            (shift_id,),
+        )
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=404, detail="active shift not visible for this tenant")
+    return {"shift_id": str(shift_id), "ended": True}
 
 
 # for TruckIn and PartIn classes and routes______-----______--->
