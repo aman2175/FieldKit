@@ -23,6 +23,19 @@ type StockRow = {
   qty: number
 }
 
+type PartNeed = {
+  id: string
+  job_id: string
+  job_title: string
+  job_status: string
+  part_id: string
+  part_name: string
+  tech_name: string | null
+  truck_id: string | null
+  van_label: string | null
+  reason: string | null
+}
+
 export default function Warehouse({ tenant, name, onSignOut }: Props) {
   const [trucks, setTrucks] = useState<Truck[]>([])
   const [parts, setParts] = useState<Part[]>([])
@@ -34,6 +47,7 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
   const [newVanLabel, setNewVanLabel] = useState('')
   const [showNewPart, setShowNewPart] = useState(false)
   const [newPartName, setNewPartName] = useState('')
+  const [needs, setNeeds] = useState<PartNeed[]>([])
   const [error, setError] = useState('')
 
   function loadTrucks() {
@@ -63,6 +77,18 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
       .catch(() => setError('Could not load parts'))
   }
 
+  function loadNeeds() {
+    fetch('http://localhost:8001/warehouse/part-needs', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load part needs')
+        return res.json()
+      })
+      .then((data: PartNeed[]) => setNeeds(data))
+      .catch(() => setError('Could not load part needs'))
+  }
+
   function loadStock(id: string) {
     fetch(`http://localhost:8001/trucks/${id}/stock`, {
       headers: { 'X-Tenant-Id': tenant },
@@ -81,11 +107,20 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
   useEffect(() => {
     loadTrucks()
     loadParts()
+    loadNeeds()
   }, [tenant])
 
   function pickTruck(id: string) {
     setTruckId(id)
     loadStock(id)
+  }
+
+  function pickNeed(need: PartNeed) {
+    setPartId(need.part_id)
+    if (need.truck_id) {
+      setTruckId(need.truck_id)
+      loadStock(need.truck_id)
+    }
   }
 
   function createVan(e: React.FormEvent) {
@@ -145,6 +180,8 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
         setPartId('')
         setQty('1')
         loadStock(truckId)
+        loadTrucks()
+        loadNeeds()
       })
       .catch(() => setError('Could not restock'))
   }
@@ -218,6 +255,38 @@ export default function Warehouse({ tenant, name, onSignOut }: Props) {
         )}
 
         {error && <p className="muted empty">{error}</p>}
+
+        <section className="board">
+          <div className="board-head needs-grid">
+            <span>Job</span>
+            <span>Part</span>
+            <span>Van</span>
+            <span>Reason</span>
+          </div>
+          {needs.length === 0 && (
+            <p className="muted empty">No parts needed for replan.</p>
+          )}
+          {needs.map((need) => (
+            <button
+              className="board-row needs-grid"
+              key={need.id}
+              onClick={() => pickNeed(need)}
+            >
+              <span>
+                {need.job_title}
+                <span className="muted"> · {need.job_status}</span>
+              </span>
+              <span>{need.part_name}</span>
+              <span className="muted">
+                {need.van_label ?? 'No van'}
+                {need.tech_name ? ` · ${need.tech_name}` : ''}
+              </span>
+              <span className={need.reason === 'part_missing' ? 'chip chip-warn' : 'chip'}>
+                {need.reason ?? need.job_status}
+              </span>
+            </button>
+          ))}
+        </section>
 
         <section className="board">
           <div className="board-head vans-grid">

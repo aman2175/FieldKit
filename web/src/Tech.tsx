@@ -40,11 +40,36 @@ type JobDetail = {
 type TechRow = {
   id: string
   truck_id: string | null
+  lat: number | null
+  lon: number | null
 }
 
 type Truck = {
   id: string
   label: string
+}
+
+function mapEmbed(
+  techLat: number | null,
+  techLon: number | null,
+  jobLat: number | null,
+  jobLon: number | null,
+) {
+  const points = [
+    techLat != null && techLon != null ? { lat: techLat, lon: techLon } : null,
+    jobLat != null && jobLon != null ? { lat: jobLat, lon: jobLon } : null,
+  ].filter(Boolean) as { lat: number; lon: number }[]
+  if (points.length === 0) return ''
+  const lats = points.map((point) => point.lat)
+  const lons = points.map((point) => point.lon)
+  const pad = 0.02
+  const marker = points[points.length - 1]
+  return (
+    'https://www.openstreetmap.org/export/embed.html?bbox=' +
+    `${Math.min(...lons) - pad}%2C${Math.min(...lats) - pad}%2C` +
+    `${Math.max(...lons) + pad}%2C${Math.max(...lats) + pad}` +
+    `&layer=mapnik&marker=${marker.lat}%2C${marker.lon}`
+  )
 }
 
 type Part = {
@@ -80,6 +105,8 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
   const [error, setError] = useState('')
   const [vanId, setVanId] = useState('')
   const [vanLabel, setVanLabel] = useState('—')
+  const [techLat, setTechLat] = useState<number | null>(null)
+  const [techLon, setTechLon] = useState<number | null>(null)
   const [jobDetail, setJobDetail] = useState<JobDetail | null>(null)
   const [replanNote, setReplanNote] = useState('')
 
@@ -153,10 +180,14 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
         const van = trucks.find((truck) => truck.id === me?.truck_id)
         setVanId(van?.id ?? '')
         setVanLabel(van?.label ?? '—')
+        setTechLat(me?.lat ?? null)
+        setTechLon(me?.lon ?? null)
       })
       .catch(() => {
         setVanId('')
         setVanLabel('—')
+        setTechLat(null)
+        setTechLon(null)
       })
   }
 
@@ -186,16 +217,43 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
   function toggleExpand(id: string) {
     if (expandedId === id) {
       setExpandedId('')
+      setJobDetail(null)
       setJobNotes([])
       setJobPartNeeds([])
       setNewNoteBody('')
       setNewPartNeedId('')
+      setReplanNote('')
       return
     }
     setExpandedId(id)
+    setJobDetail(null)
     setNewNoteBody('')
     setNewPartNeedId('')
+    setReplanNote('')
     loadDetail(id)
+  }
+
+  function replan(id: string) {
+    setBusy(true)
+    fetch(`http://localhost:8001/jobs/${id}/replan`, {
+      method: 'POST',
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not replan')
+        return res.json()
+      })
+      .then((data: { auto_assign: boolean; reason: string }) => {
+        setReplanNote(
+          data.auto_assign
+            ? 'Replanned. Engine assigned a technician.'
+            : `Replanned. Engine held the job: ${data.reason}`,
+        )
+        loadJobs()
+        loadDetail(id)
+      })
+      .catch(() => setError('Could not replan'))
+      .finally(() => setBusy(false))
   }
 
   function addNote(e: React.FormEvent) {
@@ -311,6 +369,7 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
   useEffect(() => {
     loadShift()
     loadParts()
+    loadVan()
   }, [tenant, techId])
 
   useEffect(() => {
@@ -348,6 +407,10 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
         <div>
           <div className="tech-brand">FIELDKIT</div>
           <div className="muted">{name}</div>
+          <div className="muted">
+            Van {vanLabel}
+            {vanId ? ` · ${vanId.slice(0, 8)}` : ''}
+          </div>
         </div>
         <button className="linkish" onClick={onSignOut}>Sign out</button>
       </header>
@@ -399,28 +462,79 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
 
         {jobs.map((job) => (
           <article className="tech-card" key={job.id}>
-            <div>
+            <div className="tech-card-main">
               <div className="tech-title">{job.title}</div>
+              <p className="job-id">{job.id}</p>
+              <p className="muted">{job.customer_name ?? '—'}</p>
+              <p className="muted">{job.site_address ?? '—'}</p>
               <span className={job.status === 'started' ? 'chip chip-ok' : 'chip'}>
                 {job.status}
               </span>
             </div>
-            {job.status === 'assigned' && (
-              <button className="btn btn-primary" onClick={() => start(job.id)}>
-                Start
+            <div className="tech-card-actions">
+              {job.status === 'assigned' && (
+                <button className="btn btn-primary" onClick={() => start(job.id)}>
+                  Start
+                </button>
+              )}
+              {job.status === 'started' && (
+                <button className="btn btn-primary" onClick={() => complete(job.id)}>
+                  Complete
+                </button>
+              )}
+              <button className="btn" onClick={() => toggleExpand(job.id)}>
+                {expandedId === job.id ? 'Hide details' : 'Details'}
               </button>
-            )}
-            {job.status === 'started' && (
-              <button className="btn btn-primary" onClick={() => complete(job.id)}>
-                Complete
-              </button>
-            )}
-            <button className="btn" onClick={() => toggleExpand(job.id)}>
-              {expandedId === job.id ? 'Hide details' : 'Details'}
-            </button>
+            </div>
 
             {expandedId === job.id && (
               <div className="tech-detail">
+                {jobDetail && jobDetail.id === job.id && (
+                  <>
+                    <h3>Job file</h3>
+                    <p>Customer: {jobDetail.customer_name ?? '—'}</p>
+                    <p>Phone: {jobDetail.customer_phone ?? '—'}</p>
+                    <p>Address: {jobDetail.site_address ?? '—'}</p>
+                    <p>
+                      Job location:{' '}
+                      {jobDetail.site_lat != null && jobDetail.site_lon != null
+                        ? `${jobDetail.site_lat}, ${jobDetail.site_lon}`
+                        : '—'}
+                    </p>
+                    <p>
+                      Your location:{' '}
+                      {techLat != null && techLon != null
+                        ? `${techLat}, ${techLon}`
+                        : '—'}
+                    </p>
+                    <p>Skill: {jobDetail.skill_name ?? '—'}</p>
+                    <p>
+                      SLA:{' '}
+                      {jobDetail.sla_due_at
+                        ? new Date(jobDetail.sla_due_at).toLocaleString()
+                        : '—'}
+                    </p>
+                    <p>
+                      Assigned:{' '}
+                      {jobDetail.assigned_at
+                        ? new Date(jobDetail.assigned_at).toLocaleString()
+                        : '—'}
+                    </p>
+                    <p>
+                      Started:{' '}
+                      {jobDetail.started_at
+                        ? new Date(jobDetail.started_at).toLocaleString()
+                        : '—'}
+                    </p>
+                    {mapEmbed(techLat, techLon, jobDetail.site_lat, jobDetail.site_lon) && (
+                      <iframe
+                        className="tech-map"
+                        title="Job and technician map"
+                        src={mapEmbed(techLat, techLon, jobDetail.site_lat, jobDetail.site_lon)}
+                      />
+                    )}
+                  </>
+                )}
                 <h3>Notes</h3>
                 {jobNotes.length === 0 && (
                   <p className="muted empty">No notes yet.</p>
@@ -486,6 +600,24 @@ export default function Tech({ tenant, name, techId, onSignOut }: Props) {
                     Request part
                   </button>
                 </form>
+
+                {job.status === 'started' && (
+                  <>
+                    <h3>Replan</h3>
+                    <p className="muted">
+                      Add a note or request a part, then replan. The engine
+                      assigns. You do not pick the technician.
+                    </p>
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => replan(job.id)}
+                      disabled={busy}
+                    >
+                      Replan
+                    </button>
+                    {replanNote && <p className="muted">{replanNote}</p>}
+                  </>
+                )}
               </div>
             )}
           </article>

@@ -357,7 +357,7 @@ div.board-row { cursor: default; }
 .tech-top .muted { color: #94a3b8; }
 .tech-top .linkish { color: #cbd5e1; }
 .tech-work {
-  max-width: 420px;
+  max-width: 520px;
   margin: 0 auto;
   padding: 20px;
 }
@@ -378,8 +378,7 @@ div.board-row { cursor: default; }
 .tech-card {
   margin-top: 12px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
   gap: 12px;
   padding: 16px;
   background: var(--panel);
@@ -387,13 +386,26 @@ div.board-row { cursor: default; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
+.tech-card-main { width: 100%; }
+.tech-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .tech-title { font-weight: 650; margin-bottom: 6px; }
 .tech-card .btn-primary { width: auto; }
+.tech-card .job-id { margin: 0 0 6px; }
+.tech-map {
+  width: 100%;
+  height: 220px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 
 /* ---------- warehouse ---------- */
 
 .wh-work {
-  max-width: 720px;
+  max-width: 860px;
   margin: 0 auto;
   padding: 20px;
 }
@@ -429,6 +441,9 @@ div.board-row { cursor: default; }
 }
 .board-head.vans-grid, .board-row.vans-grid {
   grid-template-columns: 1fr 1fr 120px;
+}
+.board-head.needs-grid, .board-row.needs-grid {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 120px;
 }
 .board-head.person-jobs-grid, .board-row.person-jobs-grid {
   grid-template-columns: 84px minmax(0, 1.2fr) 110px minmax(0, 1fr) minmax(0, 1.2fr);
