@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 
 type Props = {
   tenant: string
@@ -112,6 +112,7 @@ type JobDetail = {
   site_ready: boolean | null
   skill_name: string | null
   reason: string | null
+  top_3: string[]
   assigned_tech_name: string | null
   assigned_by: string | null
   started_at: string | null
@@ -996,9 +997,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <p className="muted empty">Queue is clear.</p>
               )}
               {jobs.map((job) => (
+                <Fragment key={job.id}>
                 <button
                   className={selectedId === job.id ? 'board-row queue selected' : 'board-row queue'}
-                  key={job.id}
                   onClick={() => {
                     setSelectedId(job.id)
                     setTechId('')
@@ -1011,11 +1012,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   <span>{job.customer_name ?? '—'}</span>
                   <span className="muted">{job.site_address ?? '—'}</span>
                 </button>
-              ))}
-            </section>
-
-            {selectedId && (
-              <section className="detail">
+            {selectedId === job.id && (
+              <section className="detail detail-inline queue-detail">
                 <div className="detail-head">
                   <div>
                     <h2>{jobDetail?.title ?? '…'}</h2>
@@ -1104,9 +1102,14 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                     onChange={(e) => setTechId(e.target.value)}
                   >
                     <option value="">Select…</option>
-                    {techs.map((tech) => (
-                      <option key={tech.id} value={tech.id}>{tech.name}</option>
-                    ))}
+                    {(jobDetail?.top_3 ?? []).map((id) => {
+                      const tech = techs.find((row) => row.id === id)
+                      return (
+                        <option key={id} value={id}>
+                          {tech?.name ?? id.slice(0, 8)}
+                        </option>
+                      )
+                    })}
                   </select>
                   <button
                     className="btn btn-primary"
@@ -1183,6 +1186,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 </form>
               </section>
             )}
+                </Fragment>
+              ))}
+            </section>
           </>
         )}
 
@@ -1301,13 +1307,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <p className="muted empty">No jobs yet.</p>
               )}
               {allJobs.map((job) => (
+                <Fragment key={job.id}>
                 <button
                   className={
                     detailJobId === job.id
                       ? 'board-row jobs selected'
                       : 'board-row jobs'
                   }
-                  key={job.id}
                   onClick={() => {
                     setSelectedId(job.id)
                     setTechId('')
@@ -1326,11 +1332,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   <span>{job.customer_name ?? '—'}</span>
                   <span className="muted">{job.site_address ?? '—'}</span>
                 </button>
-              ))}
-            </section>
-
-            {detailJobId && page === 'jobs' && (
-              <section className="detail">
+            {detailJobId === job.id && page === 'jobs' && (
+              <section className="detail detail-inline">
                 <div className="detail-head">
                   <div>
                     <h2>{jobDetail?.title ?? '…'}</h2>
@@ -1421,9 +1424,14 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         onChange={(e) => setTechId(e.target.value)}
                       >
                         <option value="">Select…</option>
-                        {techs.map((tech) => (
-                          <option key={tech.id} value={tech.id}>{tech.name}</option>
-                        ))}
+                        {(jobDetail.top_3 ?? []).map((id) => {
+                          const tech = techs.find((row) => row.id === id)
+                          return (
+                            <option key={id} value={id}>
+                              {tech?.name ?? id.slice(0, 8)}
+                            </option>
+                          )
+                        })}
                       </select>
                       <button
                         className="btn btn-primary"
@@ -1502,6 +1510,9 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 </form>
               </section>
             )}
+                </Fragment>
+              ))}
+            </section>
           </>
         )}
 
@@ -1614,13 +1625,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   .filter(Boolean) as string[]
                 const van = trucks.find((truck) => truck.id === tech.truck_id)
                 return (
+                  <Fragment key={tech.id}>
                   <button
                     className={
                       selectedTechId === tech.id
                         ? 'board-row techs-grid selected'
                         : 'board-row techs-grid'
                     }
-                    key={tech.id}
                     onClick={() => pickTech(tech)}
                   >
                     <span>{tech.name}</span>
@@ -1633,11 +1644,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                       {tech.active ? 'active' : 'inactive'}
                     </span>
                   </button>
-                )
-              })}
-            </section>
-
-            {selectedTechId && (() => {
+            {selectedTechId === tech.id && (() => {
               const tech = techs.find((row) => row.id === selectedTechId)
               const van = trucks.find((truck) => truck.id === tech?.truck_id)
               const myIds = techSkills[selectedTechId] ?? []
@@ -1645,7 +1652,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 .map((id) => skills.find((s) => s.id === id)?.name)
                 .filter(Boolean) as string[]
               return (
-                <section className="detail">
+                <section className="detail detail-inline tech-detail-panel">
                   <div className="detail-head">
                     <div>
                       <h2>{tech?.name ?? 'Technician'}</h2>
@@ -1742,6 +1749,10 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 </section>
               )
             })()}
+                  </Fragment>
+                )
+              })}
+            </section>
           </>
         )}
 
@@ -1814,13 +1825,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   (s) => s.customer_id === cust.id,
                 )
                 return (
+                  <Fragment key={cust.id}>
                   <button
                     className={
                       selectedCustomerId === cust.id
-                        ? 'board-row selected'
-                        : 'board-row'
+                        ? 'board-row customer-row selected'
+                        : 'board-row customer-row'
                     }
-                    key={cust.id}
                     onClick={() => pickCustomer(cust.id)}
                   >
                     <span>{cust.name}</span>
@@ -1830,17 +1841,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                         : custSites.map((s) => s.address).join(' · ')}
                     </span>
                   </button>
-                )
-              })}
-            </section>
-
-            {selectedCustomerId && (() => {
+            {selectedCustomerId === cust.id && (() => {
               const cust = customers.find((row) => row.id === selectedCustomerId)
               const custSites = sites.filter(
                 (s) => s.customer_id === selectedCustomerId,
               )
               return (
-                <section className="detail">
+                <section className="detail detail-inline customer-detail">
                   <div className="detail-head">
                     <div>
                       <h2>{cust?.name ?? 'Customer'}</h2>
@@ -1917,6 +1924,10 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 </section>
               )
             })()}
+                  </Fragment>
+                )
+              })}
+            </section>
           </>
         )}
 

@@ -75,6 +75,21 @@ class PostgresAssignStore:
                     raise LookupError("technician not visible")
                 cur.execute(
                     """
+                    SELECT payload->'top_3'
+                    FROM outbox
+                    WHERE aggregate_id = %s
+                      AND event_type = 'exception_opened'
+                    ORDER BY occurred_at DESC
+                    LIMIT 1
+                    """,
+                    (job_id,),
+                )
+                top_row = cur.fetchone()
+                top_3 = [str(tech_id) for tech_id in (top_row[0] or [])] if top_row else []
+                if str(technician_id) not in top_3:
+                    raise ValueError("technician is not in this job's top 3")
+                cur.execute(
+                    """
                     UPDATE jobs
                     SET status = 'assigned', assigned_tech_id = %s
                     WHERE id =%s AND status = 'exception'
@@ -240,6 +255,7 @@ class PostgresAssignStore:
                         Json({
                             "reason": decision.reason,
                             "technician_id": str(decision.technician_id) if decision.technician_id else None,
+                            "top_3": [str(c.technician_id) for c in decision.top_3],
                         }),
                     ),
                 )

@@ -25,7 +25,7 @@ def run_replan(job_id: UUID, conn: psycopg.Connection = Depends(get_db)):
     with conn.cursor() as cur:
         cur.execute(
         """
-        SELECT part_id FROM job_parts_needs
+        SELECT part_id FROM job_part_needs
         WHERE job_id = %s
         ORDER BY created_at DESC
         LIMIT 1
@@ -180,6 +180,8 @@ def confirm_job(job_id: UUID, technician_id: UUID, conn: psycopg.Connection= Dep
         store.confirm(job_id, technician_id)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     
     return {"status": "assigned", "technician_id": str(technician_id), "job_id": str(job_id)}
         
@@ -376,7 +378,33 @@ def restock_route(
         store.restock(truck_id, body.part_id, body.qty)
     except psycopg.errors.ForeignKeyViolation:
         raise HTTPException(status_code=404, detail="truck or part not visible for this tenant")
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT j.id
+            FROM jobs j
+            JOIN job_part_needs n ON n.job_id = j.id
+            LEFT JOIN LATERAL(
+            SELECT payload
+            FROM outbox
+            WHERE aggregate_id = j.id
+            AND event_type = 'exception_opened'
+            ORDER BY occurred_at DESC
+            LIMIT 1) o ON true
+            WHERE j.status='exception'
+            AND o.payload->>'reason' = 'part_missing'
+            AND n.part_id = %s
+            """,
+        (body.part_id,),
+        )
+
+        job_ids=[row[0] for row in cur.fetchall()]
+    for job_id in job_ids:
+        decision=run_replan(job_id, conn)
     return {"truck_id": str(truck_id), "part_id": str(body.part_id), "qty_added": body.qty}
+        
+    
+    
 
 
 @app.post("/jobs/{job_id}/replan")
@@ -385,7 +413,7 @@ def replan_route(
     conn: psycopg.Connection = Depends(get_db),):
 
     try:
-        decision=replan(job_id, conn)
+        decision=run_replan(job_id, conn)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -446,6 +474,7 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
                    s.address, s.lat, s.lon, s.ready,
                    sk.name,
                    o.payload->>'reason',
+                   o.payload->'top_3',
                    t.name,
                    a.event_type,
                    j.started_at, j.completed_at,
@@ -498,11 +527,12 @@ def getjob(job_id:UUID, conn: psycopg.Connection= Depends(get_db)):
             "site_ready": row[15],
             "skill_name": row[16],
             "reason": row[17],
-            "assigned_tech_name": row[18],
-            "assigned_by": _assigned_by(row[7], row[19]),
-            "started_at": row[20].isoformat() if row[20] else None,
-            "completed_at": row[21].isoformat() if row[21] else None,
-            "assigned_at": row[22].isoformat() if row[7] and row[22] else None,
+            "top_3": [str(tech_id) for tech_id in (row[18] or [])],
+            "assigned_tech_name": row[19],
+            "assigned_by": _assigned_by(row[7], row[20]),
+            "started_at": row[21].isoformat() if row[21] else None,
+            "completed_at": row[22].isoformat() if row[22] else None,
+            "assigned_at": row[23].isoformat() if row[7] and row[23] else None,
             }
 
 
