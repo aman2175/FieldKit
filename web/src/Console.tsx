@@ -190,6 +190,116 @@ function toLocalInput(iso: string) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+type Segment = { label: string; value: number; color: string }
+
+function Donut({
+  pct,
+  color,
+  size = 160,
+}: {
+  pct: number | null
+  color: string
+  size?: number
+}) {
+  const stroke = 16
+  const r = size / 2 - stroke / 2 - 2
+  const c = 2 * Math.PI * r
+  const dash = pct == null ? 0 : (Math.min(100, Math.max(0, pct)) / 100) * c
+  const center = size / 2
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
+      <circle cx={center} cy={center} r={r} stroke="#e8ebf3" strokeWidth={stroke} fill="none" />
+      <circle
+        cx={center}
+        cy={center}
+        r={r}
+        stroke={color}
+        strokeWidth={stroke}
+        fill="none"
+        strokeDasharray={`${dash} ${c - dash}`}
+        strokeLinecap="round"
+        transform={`rotate(-90 ${center} ${center})`}
+        style={{ transition: 'stroke-dasharray 400ms ease' }}
+      />
+      <text
+        x={center}
+        y={center - 2}
+        textAnchor="middle"
+        fontSize={28}
+        fontWeight={700}
+        fill="#1f2638"
+      >
+        {pct == null ? '—' : `${Math.round(pct)}%`}
+      </text>
+    </svg>
+  )
+}
+
+function StackedBar({ segments, height = 18 }: { segments: Segment[]; height?: number }) {
+  const total = segments.reduce((s, x) => s + x.value, 0)
+  return (
+    <div className="stackbar-wrap">
+      <div
+        className="stackbar"
+        style={{ height, background: total === 0 ? '#e8ebf3' : undefined }}
+      >
+        {total > 0 &&
+          segments
+            .filter((s) => s.value > 0)
+            .map((s) => (
+              <div
+                key={s.label}
+                className="stackbar-seg"
+                title={`${s.label}: ${s.value}`}
+                style={{
+                  width: `${(s.value / total) * 100}%`,
+                  background: s.color,
+                }}
+              />
+            ))}
+      </div>
+      <ul className="legend">
+        {segments.map((s) => (
+          <li key={s.label}>
+            <span className="legend-dot" style={{ background: s.color }} />
+            <span>{s.label}</span>
+            <span className="legend-val">{s.value}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function countBy<T>(rows: T[], key: (row: T) => string | null | undefined): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const row of rows) {
+    const k = key(row) ?? '—'
+    out[k] = (out[k] ?? 0) + 1
+  }
+  return out
+}
+
+/**
+ * A job is "over SLA" when its SLA deadline has passed and the job is
+ * not yet completed. Completed-late jobs are a separate historical metric
+ * (pct_on_time) and are not counted here.
+ */
+function isOverSla(job: { sla_due_at?: string | null; status?: string; completed_at?: string | null }) {
+  if (!job.sla_due_at) return false
+  if (job.status === 'completed' || job.completed_at) return false
+  return new Date(job.sla_due_at).getTime() < Date.now()
+}
+
+function slaRelative(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const diffMs = new Date(iso).getTime() - Date.now()
+  const mins = Math.round(diffMs / 60000)
+  const absH = Math.abs(mins) / 60
+  const label = absH >= 24 ? `${(absH / 24).toFixed(1)}d` : `${absH.toFixed(1)}h`
+  return mins < 0 ? `${label} over` : `in ${label}`
+}
+
 export default function Console({ tenant, name, onSignOut }: Props) {
   const [page, setPage] = useState<Page>('queue')
   const [jobs, setJobs] = useState<Job[]>([])
@@ -200,6 +310,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   const [stock, setStock] = useState<StockRow[]>([])
   const [autoAssign, setAutoAssign] = useState<AutoAssignMetric | null>(null)
   const [onTime, setOnTime] = useState<OnTimeMetric | null>(null)
+  const [partNeedsCount, setPartNeedsCount] = useState<number | null>(null)
   const [customers, setCustomers] = useState<Customer[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
@@ -266,8 +377,11 @@ export default function Console({ tenant, name, onSignOut }: Props) {
   }
 
   function loadJobs(status = jobStatusFilter) {
-    const url = status
-      ? `http://localhost:8001/jobs?status=${status}`
+    // 'over_sla' is a client-side computed filter (SLA past + not completed).
+    // Fetch all jobs and let the render narrow it down.
+    const apiStatus = status === 'over_sla' ? '' : status
+    const url = apiStatus
+      ? `http://localhost:8001/jobs?status=${apiStatus}`
       : 'http://localhost:8001/jobs'
     fetch(url, {
       headers: { 'X-Tenant-Id': tenant },
@@ -406,6 +520,13 @@ export default function Console({ tenant, name, onSignOut }: Props) {
       })
       .then((data: OnTimeMetric) => setOnTime(data))
       .catch(() => setError('Could not load metrics'))
+
+    fetch('http://localhost:8001/warehouse/part-needs', {
+      headers: { 'X-Tenant-Id': tenant },
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: unknown[]) => setPartNeedsCount(data.length))
+      .catch(() => setPartNeedsCount(null))
   }
 
   function loadShifts() {
@@ -1007,10 +1128,28 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                   }}
                 >
                   <span className="job-id">{job.id.slice(0, 8)}</span>
-                  <span>{job.title}</span>
+                  <span>
+                    {job.title}
+                    {isOverSla(job) && (
+                      <span
+                        className="chip chip-danger"
+                        style={{ marginLeft: 6 }}
+                        title={`SLA was due ${job.sla_due_at ? new Date(job.sla_due_at).toLocaleString() : ''}`}
+                      >
+                        OVER SLA
+                      </span>
+                    )}
+                  </span>
                   <span className="chip chip-warn">{job.reason ?? '—'}</span>
                   <span>{job.customer_name ?? '—'}</span>
-                  <span className="muted">{job.site_address ?? '—'}</span>
+                  <span className="muted">
+                    {job.site_address ?? '—'}
+                    {job.sla_due_at && (
+                      <span style={{ marginLeft: 6 }}>
+                        · SLA {slaRelative(job.sla_due_at)}
+                      </span>
+                    )}
+                  </span>
                 </button>
             {selectedId === job.id && (
               <section className="detail detail-inline queue-detail">
@@ -1208,7 +1347,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             </div>
 
             <div className="filters">
-              {['', 'open', 'exception', 'assigned', 'started', 'completed'].map(
+              {['', 'open', 'exception', 'assigned', 'started', 'completed', 'over_sla'].map(
                 (status) => (
                   <button
                     key={status || 'all'}
@@ -1219,7 +1358,7 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                     }
                     onClick={() => pickJobStatus(status)}
                   >
-                    {status || 'All'}
+                    {status === 'over_sla' ? 'Over SLA' : (status || 'All')}
                   </button>
                 ),
               )}
@@ -1303,10 +1442,17 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <span>Location</span>
               </div>
               {error && <p className="muted empty">{error}</p>}
-              {!error && allJobs.length === 0 && (
-                <p className="muted empty">No jobs yet.</p>
-              )}
-              {allJobs.map((job) => (
+              {(() => {
+                const visibleJobs = jobStatusFilter === 'over_sla'
+                  ? allJobs.filter(isOverSla)
+                  : allJobs
+                return (<>
+                {!error && visibleJobs.length === 0 && (
+                  <p className="muted empty">
+                    {jobStatusFilter === 'over_sla' ? 'No jobs over SLA.' : 'No jobs yet.'}
+                  </p>
+                )}
+                {visibleJobs.map((job) => (
                 <Fragment key={job.id}>
                 <button
                   className={
@@ -1322,8 +1468,19 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 >
                   <span className="job-id">{job.id.slice(0, 8)}</span>
                   <span>{job.title}</span>
-                  <span className={chipClass(job.status ?? '')}>
-                    {job.status}
+                  <span>
+                    <span className={chipClass(job.status ?? '')}>
+                      {job.status}
+                    </span>
+                    {isOverSla(job) && (
+                      <span
+                        className="chip chip-danger"
+                        style={{ marginLeft: 6 }}
+                        title={`SLA was due ${new Date(job.sla_due_at!).toLocaleString()}`}
+                      >
+                        OVER SLA
+                      </span>
+                    )}
                   </span>
                   <span className="muted">{showShortTime(job.assigned_at)}</span>
                   <span className="muted">{showShortTime(job.started_at)}</span>
@@ -1512,6 +1669,8 @@ export default function Console({ tenant, name, onSignOut }: Props) {
             )}
                 </Fragment>
               ))}
+              </>)
+              })()}
             </section>
           </>
         )}
@@ -2152,40 +2311,129 @@ export default function Console({ tenant, name, onSignOut }: Props) {
           </>
         )}
 
-        {page === 'metrics' && (
-          <>
-            <div className="work-head">
-              <div>
-                <h1>Metrics</h1>
-                <p className="muted">Warehouse numbers from dbt. The screen does not count jobs.</p>
+        {page === 'metrics' && (() => {
+          // Job status breakdown (from /jobs)
+          const statusCounts = countBy(allJobs, (j) => j.status)
+          const statusSegments: Segment[] = [
+            { label: 'Assigned',  value: statusCounts['assigned']  ?? 0, color: 'var(--mon-blue)' },
+            { label: 'Started',   value: statusCounts['started']   ?? 0, color: 'var(--mon-purple)' },
+            { label: 'Completed', value: statusCounts['completed'] ?? 0, color: 'var(--mon-green)' },
+            { label: 'Exception', value: statusCounts['exception'] ?? 0, color: 'var(--mon-red)' },
+            { label: 'Scheduled', value: statusCounts['scheduled'] ?? 0, color: 'var(--mon-teal)' },
+          ]
+
+          // Exception reason breakdown (from /jobs/exceptions — already in `jobs`)
+          const reasonCounts = countBy(jobs, (j) => j.reason)
+          const reasonSegments: Segment[] = [
+            { label: 'Part missing',  value: reasonCounts['part_missing']  ?? 0, color: 'var(--mon-red)' },
+            { label: 'Shift missing', value: reasonCounts['shift_missing'] ?? 0, color: 'var(--mon-yellow)' },
+            { label: 'Score gap',     value: reasonCounts['score_gap_too_small'] ?? 0, color: 'var(--mon-purple)' },
+            { label: 'Other',         value: Object.entries(reasonCounts)
+                .filter(([k]) => !['part_missing','shift_missing','score_gap_too_small'].includes(k))
+                .reduce((s, [, v]) => s + v, 0),
+              color: 'var(--muted)' },
+          ]
+
+          // Techs on shift now (from /shifts)
+          const nowMs = Date.now()
+          const onShiftCount = shifts.filter((s) => {
+            const a = new Date(s.starts_at).getTime()
+            const b = new Date(s.ends_at).getTime()
+            return a <= nowMs && nowMs <= b
+          }).length
+
+          // Over SLA right now (from /jobs) — computed client-side
+          const overSlaJobs = allJobs.filter(isOverSla)
+
+          return (
+            <>
+              <div className="work-head">
+                <div>
+                  <h1>Metrics</h1>
+                  <p className="muted">
+                    dbt marts and live counters. The screen never recounts —
+                    percentages come from the warehouse, counters come from the API.
+                  </p>
+                </div>
+                <span className="chip">dbt + live</span>
               </div>
-              <span className="chip">dbt</span>
-            </div>
 
-            {error && <p className="muted empty">{error}</p>}
+              {error && <p className="muted empty">{error}</p>}
 
-            <section className="metrics">
-              <article className="metric-card">
-                <p className="muted">Auto-assigned</p>
-                <p className="metric-value">{showPct(autoAssign?.pct_auto_assigned ?? null)}</p>
-                <p className="muted">
-                  {autoAssign
-                    ? `${autoAssign.auto_assigned_jobs} of ${autoAssign.jobs} jobs`
-                    : 'Loading…'}
-                </p>
-              </article>
-              <article className="metric-card">
-                <p className="muted">On time</p>
-                <p className="metric-value">{showPct(onTime?.pct_on_time ?? null)}</p>
-                <p className="muted">
-                  {onTime
-                    ? `${onTime.on_time} of ${onTime.jobs_completed} completed`
-                    : 'Loading…'}
-                </p>
-              </article>
-            </section>
-          </>
-        )}
+              {/* Primary dbt gauges */}
+              <section className="chart-grid">
+                <article className="chart-card">
+                  <h3>Auto-assigned</h3>
+                  <p className="chart-sub">Share of jobs the engine assigned with no dispatcher click.</p>
+                  <div className="donut-row">
+                    <Donut pct={autoAssign?.pct_auto_assigned ?? null} color="var(--mon-blue)" />
+                    <div className="donut-meta">
+                      <span className="donut-big">
+                        {autoAssign ? `${autoAssign.auto_assigned_jobs} of ${autoAssign.jobs}` : 'Loading…'}
+                      </span>
+                      <span className="donut-small">jobs auto-assigned</span>
+                    </div>
+                  </div>
+                </article>
+
+                <article className="chart-card">
+                  <h3>On time</h3>
+                  <p className="chart-sub">Completed jobs delivered before SLA.</p>
+                  <div className="donut-row">
+                    <Donut pct={onTime?.pct_on_time ?? null} color="var(--mon-green)" />
+                    <div className="donut-meta">
+                      <span className="donut-big">
+                        {onTime ? `${onTime.on_time} of ${onTime.jobs_completed}` : 'Loading…'}
+                      </span>
+                      <span className="donut-small">completed on time</span>
+                    </div>
+                  </div>
+                </article>
+              </section>
+
+              {/* Breakdown bars from live API */}
+              <section className="chart-grid">
+                <article className="chart-card">
+                  <h3>Jobs by status</h3>
+                  <p className="chart-sub">Live from /jobs. Every job in the system today.</p>
+                  <StackedBar segments={statusSegments} />
+                </article>
+
+                <article className="chart-card">
+                  <h3>Exceptions by reason</h3>
+                  <p className="chart-sub">Live from /jobs/exceptions. Why the engine couldn't auto-assign.</p>
+                  <StackedBar segments={reasonSegments} />
+                </article>
+              </section>
+
+              {/* Live counters */}
+              <section className="mini-cards">
+                <article className="mini-card mini-red">
+                  <span className="mini-label">Over SLA now</span>
+                  <span className="mini-value">{overSlaJobs.length}</span>
+                  <span className="mini-sub">deadline passed, not completed</span>
+                </article>
+                <article className="mini-card mini-red">
+                  <span className="mini-label">Open exceptions</span>
+                  <span className="mini-value">{jobs.length}</span>
+                  <span className="mini-sub">waiting on dispatcher</span>
+                </article>
+                <article className="mini-card mini-purple">
+                  <span className="mini-label">Techs on shift now</span>
+                  <span className="mini-value">{onShiftCount}</span>
+                  <span className="mini-sub">of {techs.length} total</span>
+                </article>
+                <article className="mini-card mini-green">
+                  <span className="mini-label">Part needs open</span>
+                  <span className="mini-value">
+                    {partNeedsCount == null ? '—' : partNeedsCount}
+                  </span>
+                  <span className="mini-sub">jobs blocked on parts</span>
+                </article>
+              </section>
+            </>
+          )
+        })()}
       </main>
     </div>
   )

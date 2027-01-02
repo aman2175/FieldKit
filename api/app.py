@@ -562,7 +562,8 @@ def list_jobs(
                j.assigned_tech_id, t.name,
                a.event_type,
                j.started_at, j.completed_at,
-               a.occurred_at
+               a.occurred_at,
+               j.sla_due_at
         FROM jobs j
         LEFT JOIN customers c ON c.id = j.customer_id
         LEFT JOIN sites s ON s.id = j.site_id
@@ -606,6 +607,7 @@ def list_jobs(
             "started_at": row[8].isoformat() if row[8] else None,
             "completed_at": row[9].isoformat() if row[9] else None,
             "assigned_at": row[10].isoformat() if row[5] and row[10] else None,
+            "sla_due_at": row[11].isoformat() if row[11] else None,
         }
         for row in rows
     ]
