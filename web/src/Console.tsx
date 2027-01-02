@@ -1979,55 +1979,60 @@ export default function Console({ tenant, name, onSignOut }: Props) {
               {shifts.map((shift) => {
                 const tech = techs.find((t) => t.id === shift.technician_id)
                 return (
-                  <button
-                    className={
-                      selectedShiftId === shift.id
-                        ? 'board-row shifts-grid selected'
-                        : 'board-row shifts-grid'
-                    }
-                    key={shift.id}
-                    onClick={() => pickShift(shift)}
-                  >
-                    <span>{tech?.name ?? shift.technician_id.slice(0, 8)}</span>
-                    <span>{showHours(shift.planned_hours)}</span>
-                    <span className="muted">
-                      {new Date(shift.starts_at).toLocaleString()}
-                    </span>
-                    <span className="muted">
-                      {new Date(shift.ends_at).toLocaleString()}
-                    </span>
-                    <span>{showHours(shift.worked_hours)}</span>
-                  </button>
+                  <Fragment key={shift.id}>
+                    <button
+                      className={
+                        selectedShiftId === shift.id
+                          ? 'board-row shifts-grid selected'
+                          : 'board-row shifts-grid'
+                      }
+                      onClick={() => pickShift(shift)}
+                    >
+                      <span>{tech?.name ?? shift.technician_id.slice(0, 8)}</span>
+                      <span>{showHours(shift.planned_hours)}</span>
+                      <span className="muted">
+                        {new Date(shift.starts_at).toLocaleString()}
+                      </span>
+                      <span className="muted">
+                        {new Date(shift.ends_at).toLocaleString()}
+                      </span>
+                      <span>{showHours(shift.worked_hours)}</span>
+                    </button>
+                    {selectedShiftId === shift.id && (
+                      <section className="detail detail-inline tech-detail-panel">
+                        <h2>{tech?.name ?? 'Shift'} · fix clock time</h2>
+                        <p className="muted">
+                          Planned hours stay the same. Only the clock-in and clock-out timestamps change.
+                        </p>
+                        <form className="confirm" onSubmit={saveShiftFix}>
+                          <input
+                            className="input"
+                            type="datetime-local"
+                            step="1"
+                            value={fixStart}
+                            onChange={(e) => setFixStart(e.target.value)}
+                          />
+                          <input
+                            className="input"
+                            type="datetime-local"
+                            step="1"
+                            value={fixEnd}
+                            onChange={(e) => setFixEnd(e.target.value)}
+                          />
+                          <button
+                            className="btn btn-primary"
+                            type="submit"
+                            disabled={!fixStart || !fixEnd}
+                          >
+                            Save time
+                          </button>
+                        </form>
+                      </section>
+                    )}
+                  </Fragment>
                 )
               })}
             </section>
-
-            {selectedShiftId && (
-              <form className="confirm" onSubmit={saveShiftFix}>
-                <p className="muted">Fix clock time for this shift. Planned hours stay the same.</p>
-                <input
-                  className="input"
-                  type="datetime-local"
-                  step="1"
-                  value={fixStart}
-                  onChange={(e) => setFixStart(e.target.value)}
-                />
-                <input
-                  className="input"
-                  type="datetime-local"
-                  step="1"
-                  value={fixEnd}
-                  onChange={(e) => setFixEnd(e.target.value)}
-                />
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={!fixStart || !fixEnd}
-                >
-                  Save time
-                </button>
-              </form>
-            )}
           </>
         )}
 
@@ -2075,70 +2080,75 @@ export default function Console({ tenant, name, onSignOut }: Props) {
                 <p className="muted empty">No vans yet.</p>
               )}
               {trucks.map((truck) => (
-                <button
-                  className={
-                    truckId === truck.id
-                      ? 'board-row vans-grid selected'
-                      : 'board-row vans-grid'
-                  }
-                  key={truck.id}
-                  onClick={() => pickTruck(truck.id)}
-                >
-                  <span>{truck.label}</span>
-                  <span className="muted">{truck.tech_name ?? '—'}</span>
-                  <span className="chip">{truck.part_qty}</span>
-                </button>
+                <Fragment key={truck.id}>
+                  <button
+                    className={
+                      truckId === truck.id
+                        ? 'board-row vans-grid selected'
+                        : 'board-row vans-grid'
+                    }
+                    onClick={() => pickTruck(truck.id)}
+                  >
+                    <span>{truck.label}</span>
+                    <span className="muted">{truck.tech_name ?? '—'}</span>
+                    <span className="chip">{truck.part_qty}</span>
+                  </button>
+                  {truckId === truck.id && (
+                    <section className="detail detail-inline van-detail">
+                      <h2>{truck.label}</h2>
+                      <dl className="detail-grid">
+                        <dt>Assigned to</dt>
+                        <dd>{truck.tech_name ?? 'No technician'}</dd>
+                        <dt>Parts on board</dt>
+                        <dd>{truck.part_qty}</dd>
+                      </dl>
+
+                      <h3>Assign technician</h3>
+                      <section className="confirm">
+                        <select
+                          className="input"
+                          value={assignTechId}
+                          onChange={(e) => setAssignTechId(e.target.value)}
+                        >
+                          <option value="">Select tech…</option>
+                          {techs.map((tech) => (
+                            <option key={tech.id} value={tech.id}>
+                              {tech.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => assignVan(assignTechId, truck.id)}
+                          disabled={!assignTechId}
+                        >
+                          Save assignment
+                        </button>
+                      </section>
+
+                      <h3>Parts on this van</h3>
+                      <section className="board stock-board">
+                        <div className="board-head">
+                          <span>Part</span>
+                          <span>Qty</span>
+                        </div>
+                        {!error && stock.length === 0 && (
+                          <p className="muted empty">This van is empty.</p>
+                        )}
+                        {stock.map((row) => (
+                          <div className="board-row" key={row.part_id}>
+                            <span>
+                              {parts.find((part) => part.id === row.part_id)?.name ?? row.part_id}
+                            </span>
+                            <span className="chip">{row.qty}</span>
+                          </div>
+                        ))}
+                      </section>
+                    </section>
+                  )}
+                </Fragment>
               ))}
             </section>
-
-            {truckId && (
-              <>
-              <section className="confirm">
-                <p className="muted">
-                  Assign a technician to{' '}
-                  {trucks.find((truck) => truck.id === truckId)?.label ?? 'this van'}
-                </p>
-                <select
-                  className="input"
-                  value={assignTechId}
-                  onChange={(e) => setAssignTechId(e.target.value)}
-                >
-                  <option value="">Select tech…</option>
-                  {techs.map((tech) => (
-                    <option key={tech.id} value={tech.id}>
-                      {tech.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => assignVan(assignTechId, truckId)}
-                  disabled={!assignTechId}
-                >
-                  Save assignment
-                </button>
-              </section>
-              <section className="board stock-board">
-                <div className="board-head">
-                  <span>
-                    {trucks.find((truck) => truck.id === truckId)?.label ?? 'Van'} parts
-                  </span>
-                  <span>Qty</span>
-                </div>
-                {!error && stock.length === 0 && (
-                  <p className="muted empty">This van is empty.</p>
-                )}
-                {stock.map((row) => (
-                  <div className="board-row" key={row.part_id}>
-                    <span>
-                      {parts.find((part) => part.id === row.part_id)?.name ?? row.part_id}
-                    </span>
-                    <span className="chip">{row.qty}</span>
-                  </div>
-                ))}
-              </section>
-              </>
-            )}
           </>
         )}
 

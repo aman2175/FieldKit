@@ -325,7 +325,7 @@ def list_warehouse_part_needs(conn: psycopg.Connection = Depends(get_db)):
             SELECT n.id, j.id, j.title, j.status,
                    p.id, p.name,
                    t.name, tr.id, tr.label,
-                   o.payload->>'reason',
+                   o.payload->>'reason' = 'part_missing',
                    n.created_at
             FROM job_part_needs n
             JOIN jobs j ON j.id = n.job_id
@@ -340,7 +340,9 @@ def list_warehouse_part_needs(conn: psycopg.Connection = Depends(get_db)):
                 ORDER BY occurred_at DESC
                 LIMIT 1
             ) o ON true
-            WHERE j.status IN ('started', 'exception')
+            WHERE j.status = 'exception'
+              AND o.payload->>'reason' = 'part_missing'
+              AND t.truck_id IS NOT NULL
             ORDER BY n.created_at DESC, n.id
             """
         )
